@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 12;
+const APP_VERSION = 13;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -405,6 +405,38 @@ function ingParts(text, k = 1) {
   q += m[5] ? ' ' + m[5].trim() : '';
   return { qty: q, rest: t.slice(m[0].length) };
 }
+/* Zutaten-Editor als Liste: Menge | Einheit | Lebensmittel (gespeichert wird weiter als Textzeile) */
+const EINHEITEN = ['g', 'kg', 'ml', 'l', 'EL', 'TL', 'Prise', 'Msp.', 'Stück', 'Bund', 'Zehe', 'Scheibe', 'Stange', 'Zweig', 'Blatt', 'Kopf', 'Knolle', 'Dose', 'Glas', 'Becher', 'Flasche', 'Päckchen', 'Packung', 'Paket', 'Tüte', 'Tafel', 'Würfel', 'Handvoll', 'Tasse', 'cm'];
+const PLURAL = { Prise: 'Prisen', Zehe: 'Zehen', Scheibe: 'Scheiben', Stange: 'Stangen', Zweig: 'Zweige', Blatt: 'Blätter', Kopf: 'Köpfe', Knolle: 'Knollen', Dose: 'Dosen', Glas: 'Gläser', Flasche: 'Flaschen', Packung: 'Packungen', Paket: 'Pakete', Tüte: 'Tüten', Tafel: 'Tafeln', Tasse: 'Tassen' };
+const SINGULAR = Object.fromEntries(Object.entries(PLURAL).map(([a, b]) => [b, a]));
+const unitNorm = u => { u = (u || '').trim(); const low = { gramm: 'g', liter: 'l', kilo: 'kg', 'stk': 'Stück', 'stk.': 'Stück', 'pck': 'Päckchen', 'pck.': 'Päckchen', 'pkt': 'Paket', 'pkt.': 'Paket', 'msp': 'Msp.' }[u.toLowerCase()]; return low || SINGULAR[u] || u; };
+function ingSplit(text) { // Textzeile → { head } oder { q, u, n }
+  const t = String(text || '').trim();
+  if (/:\s*$/.test(t) && t.length < 60) return { head: t.replace(/:\s*$/, '') };
+  const m = t.match(QTY_RE);
+  if (!m || !m[2] || isNaN(parseNum(m[2]))) return { q: '', u: '', n: t };
+  return { q: ((m[1] || '') + m[2].trim() + (m[4] ? '–' + m[4].trim() : '')).trim(), u: unitNorm(m[5]), n: t.slice(m[0].length).trim() };
+}
+function ingJoin({ head, q, u, n }) {
+  if (head != null) return head.trim() ? head.trim() + ':' : '';
+  q = (q || '').trim(); u = (u || '').trim(); n = (n || '').trim();
+  if (u && PLURAL[u]) { const v = parseNum((q.split(/[–-]/).pop() || '').replace(/^ca\.\s*/, '')); if (!isNaN(v) && v > 1) u = PLURAL[u]; }
+  return [q, u, n].filter(Boolean).join(' ');
+}
+let ingMode = lsGet('ingMode', 'liste');
+function ingEditor(r) {
+  const rows = r.ingredients.map(ingSplit);
+  const opts = cur => { const list = EINHEITEN.includes(cur) || !cur ? EINHEITEN : [cur, ...EINHEITEN]; return `<option value=""${cur ? '' : ' selected'}>–</option>` + list.map(u => `<option${u === cur ? ' selected' : ''}>${esc(u)}</option>`).join(''); };
+  return `<div class="ingrows" data-order="ings">${rows.map((x, i) => x.head != null
+    ? `<div class="catitem ingrow ishead" data-id="${i}"><input class="ing-h" data-i="${i}" value="${esc(x.head)}" placeholder="Zwischenüberschrift" aria-label="Zwischenüberschrift"><button class="iconbtn small" data-act="ingDel" data-i="${i}" aria-label="Zeile löschen">${I.x || '×'}</button><span class="draghandle" aria-label="Verschieben">${I.grip}</span></div>`
+    : `<div class="catitem ingrow" data-id="${i}"><input class="ing-q" data-i="${i}" value="${esc(x.q)}" inputmode="decimal" placeholder="0" aria-label="Menge"><select class="ing-u" data-i="${i}" aria-label="Einheit">${opts(x.u)}</select><input class="ing-n" data-i="${i}" value="${esc(x.n)}" placeholder="Lebensmittel" aria-label="Lebensmittel"><button class="iconbtn small" data-act="ingDel" data-i="${i}" aria-label="Zeile löschen">${I.x || '×'}</button><span class="draghandle" aria-label="Verschieben">${I.grip}</span></div>`).join('')}</div>
+    <div class="ingadd"><button class="secondary" data-act="ingAdd">${I.plus} Zutat</button><button class="secondary" data-act="ingAddHead">${I.plus} Zwischenüberschrift</button></div>`;
+}
+function ingCollect() { // alle Zeilen aus dem Editor lesen
+  return [...document.querySelectorAll('.ingrows .ingrow')].map(row => row.classList.contains('ishead')
+    ? ingJoin({ head: row.querySelector('.ing-h').value })
+    : ingJoin({ q: row.querySelector('.ing-q').value, u: row.querySelector('.ing-u').value, n: row.querySelector('.ing-n').value }));
+}
 const servings = {}; // gewählte Personenzahl je Rezept (nur auf diesem Gerät, solange die App offen ist)
 const factor = r => r.serves && servings[r.id] ? servings[r.id] / r.serves : 1;
 const ingHtml = (text, k) => {
@@ -688,8 +720,9 @@ function vEdit(id) {
           ${String(fillAsk || '').startsWith(id) ? `<div class="field"><span class="hint" style="padding:0;color:var(--danger)">Die vorhandenen Zutaten und Schritte werden dabei ersetzt. Zum Bestätigen noch einmal tippen.</span></div>` : `<span class="hint">${(r.ingredients.length || r.steps.length) ? 'Ersetzt die vorhandenen Zutaten und Schritte. Name, Foto und Notizen bleiben.' : 'Name, Foto und Notizen bleiben erhalten.'} Webseiten selbst kann die App nicht abrufen, deshalb den Text kopieren.</span>`}
         </div></section>
       <section class="group"><div class="grouphead"><span class="grouptitle">Zutaten</span></div>
-        <div class="card"><div class="field"><textarea data-f="ingredients" rows="8" placeholder="Eine Zutat pro Zeile, z. B.&#10;300 g gehacktes Rindfleisch&#10;1 weiße Zwiebel">${esc(r.ingredients.join('\n'))}</textarea>
-        <span class="hint" style="padding:0">Eine Zutat pro Zeile, Menge vorne. Eine Zeile mit Doppelpunkt am Ende wird Zwischenüberschrift (z. B. „Für die Soße:“).</span></div></div></section>
+        <div class="modeswitch"><button class="${ingMode === 'liste' ? 'on' : ''}" data-act="ingMode" data-m="liste">Liste</button><button class="${ingMode === 'text' ? 'on' : ''}" data-act="ingMode" data-m="text">Text</button></div>
+        ${ingMode === 'liste' ? `<div class="card ingcard">${ingEditor(r)}</div>` : `<div class="card"><div class="field"><textarea data-f="ingredients" rows="8" placeholder="Eine Zutat pro Zeile, z. B.&#10;300 g gehacktes Rindfleisch&#10;1 weiße Zwiebel">${esc(r.ingredients.join('\n'))}</textarea>
+        <span class="hint" style="padding:0">Eine Zutat pro Zeile, Menge vorne. Eine Zeile mit Doppelpunkt am Ende wird Zwischenüberschrift (z. B. „Für die Soße:“).</span></div></div>`}</section>
       <section class="group"><div class="grouphead"><span class="grouptitle">Zubereitung</span></div>
         <div class="card"><div class="field"><textarea data-f="steps" rows="10" placeholder="Schritte durch eine Leerzeile trennen">${esc(r.steps.join('\n\n'))}</textarea>
         <span class="hint" style="padding:0">Zwischen zwei Schritten eine Leerzeile lassen. Die Nummern macht die App. Steht in einem Schritt Ofen oder Herd mit Temperatur oder Zeit (z. B. „bei 200 Grad Ober-/Unterhitze 75 Min. backen“), wird er als Garschritt hervorgehoben.</span></div></div></section>
@@ -1055,6 +1088,11 @@ document.addEventListener('click', e => {
       if (act === 'fillText' && !text.trim()) { toast('Erst Text einfügen'); break; }
       if (has && fillAsk !== id + act) { fillAsk = id + act; toast('Ersetzt Zutaten und Schritte – zum Bestätigen noch einmal tippen'); break; }
       fillRecipe(id, act === 'fillPdf' ? { usePdf: true } : { text }); break; }
+    case 'ingMode': ingMode = el.dataset.m; lsSet('ingMode', ingMode); render(); break;
+    case 'ingAdd': case 'ingAddHead': { const list = ingCollect(); commit({ t: 'setRecipe', id, patch: { ingredients: list.filter(Boolean) } }, true); render();
+      const box = $('.ingrows'); if (box) { const d = document.createElement('div'); d.innerHTML = act === 'ingAdd' ? ingEditor({ ingredients: ['§'] }) : ingEditor({ ingredients: ['§:'] }); const row = d.querySelector('.ingrow'); row.dataset.id = box.children.length; row.querySelectorAll('[data-i]').forEach(x => x.dataset.i = box.children.length); const nn = row.querySelector('.ing-n,.ing-h'); nn.value = ''; box.appendChild(row); nn.focus(); }
+      break; }
+    case 'ingDel': { const list = ingCollect(); list.splice(+el.dataset.i, 1); commit({ t: 'setRecipe', id, patch: { ingredients: list.filter(Boolean) } }); break; }
     case 'photoPaste': pastePhoto(id); break;
     case 'pdfDel': { const old = view.recipes[id].pdf; commit({ t: 'setRecipe', id, patch: { pdf: '' } }); if (old) dbxApi('files/delete_v2', { path: old }).catch(() => {}); break; }
     case 'photoDel': { const old = view.recipes[id].photo; commit({ t: 'setRecipe', id, patch: { photo: '' } }); if (old) dbxApi('files/delete_v2', { path: old }).catch(() => {}); break; }
@@ -1113,6 +1151,7 @@ document.addEventListener('change', async e => {
     return;
   }
   if (t.matches('[data-act="photo"]') && t.files && t.files[0]) { await setPhoto(r.id, t.files[0]); return; }
+  if (t.matches('.ing-q,.ing-u,.ing-n,.ing-h') && r.v === 'edit') { const list = ingCollect().filter(Boolean); if (JSON.stringify(list) !== JSON.stringify(view.recipes[r.id].ingredients)) commit({ t: 'setRecipe', id: r.id, patch: { ingredients: list } }, true); return; }
   if (t.matches('[data-act="fillFile"]') && t.files && t.files[0]) { await fillRecipe(r.id, { file: t.files[0] }); return; }
   if (t.matches('[data-act="pdfAttach"]') && t.files && t.files[0]) { await attachPdf(r.id, t.files[0]); return; }
   if (t.id === 'n-pdfraw' && t.files && t.files[0]) { const f = t.files[0], nid = uid();
@@ -1249,6 +1288,22 @@ document.addEventListener('pointermove', e => {
 function endCatDrag() {
   if (!catDrag) return; const d = catDrag; catDrag = null;
   d.list.forEach(x => { x.style.transform = ''; }); d.item.classList.remove('dragging');
-  if (d.to !== d.idx) { const ids = d.list.map(x => x.dataset.id); ids.splice(d.to, 0, ids.splice(d.idx, 1)[0]); commit({ t: d.item.parentElement.dataset.order === 'recipes' ? 'orderRecipes' : 'orderCats', ids }); }
+  if (d.to !== d.idx) { const ids = d.list.map(x => x.dataset.id); ids.splice(d.to, 0, ids.splice(d.idx, 1)[0]); const ord = d.item.parentElement.dataset.order;
+    if (ord === 'ings') { const rid = route().id, list = ingCollect(); const re = ids.map(x => list[+x]).filter(Boolean); commit({ t: 'setRecipe', id: rid, patch: { ingredients: re } }); }
+    else commit({ t: ord === 'recipes' ? 'orderRecipes' : 'orderCats', ids }); }
 }
 document.addEventListener('pointerup', endCatDrag); document.addEventListener('pointercancel', endCatDrag);
+
+/* Mehrere kopierte Zeilen in eine Zutat-Zeile einfügen → werden zu einzelnen Zeilen aufgeteilt */
+document.addEventListener('paste', e => {
+  const t = e.target; if (!t.matches || !t.matches('.ingrow input')) return;
+  const txt = (e.clipboardData || window.clipboardData).getData('text') || '';
+  if (!/\n/.test(txt.trim())) return;
+  e.preventDefault();
+  const r = route(); if (r.v !== 'edit') return;
+  const list = ingCollect(), i = +t.dataset.i;
+  const add = splitLines(txt);
+  list.splice(i, list[i] ? 1 : 1, ...(list[i] && !t.value.trim() ? add : list[i] ? [list[i], ...add] : add));
+  commit({ t: 'setRecipe', id: r.id, patch: { ingredients: list.filter(Boolean) } });
+  toast(add.length + ' Zeilen übernommen');
+});
