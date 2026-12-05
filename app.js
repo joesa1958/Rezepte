@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 1;
+const APP_VERSION = 2;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -45,6 +45,32 @@ const I = {
   arrow: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   tick: (s = 22, c = '#fff', w = 2) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/></svg>`
 };
+
+/* Symbole für Kategorien (Linien, 24er Raster) */
+const KAT_SYMBOLE = {
+  streuer: ['Gewürze', '<path d="M8 9h8l1 11H7zM9 9V6.5a3 3 0 0 1 6 0V9"/><path d="M11 5.2h.01M13 5.2h.01M12 3.9h.01" stroke-width="2.4"/>'],
+  besen: ['Schneebesen', '<path d="M12 14v7M12 14c-3 0-4-3.5-4-6.5S10 3 12 3s4 1.5 4 4.5-1 6.5-4 6.5zM12 14c-1.2 0-1.6-4-1.6-6.5S11 3 12 3s1.6 2 1.6 4.5S13.2 14 12 14z"/>'],
+  teller: ['Teller', '<circle cx="12.5" cy="12" r="5.5"/><path d="M3 4v4.5a1.5 1.5 0 0 0 3 0V4M4.5 10v10M21 20V4c-1.7.8-2.5 2.8-2.5 5v4H21"/>'],
+  topf: ['Topf', '<path d="M5 11h14v6a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3zM3.5 8.5h17M2.5 13H5M19 13h2.5M10.5 8.5V7h3v1.5"/>'],
+  blatt: ['Blatt', '<path d="M5 19c0-8 5-14 15-14 0 10-6 15-14 15"/><path d="M5 19c3-4 6-7 10-9"/>'],
+  karotte: ['Karotte', '<path d="M14.6 9.4a3 3 0 0 0-4.2 0L4.2 19.3c-.3.3 0 .8.4.6l9.9-6.3a3 3 0 0 0 .1-4.2z"/><path d="M15 9l2.5-2.5M15.5 8.5c1-1.8 3-2.3 5-2M15.5 8.5c1.8-1 2.3-3 2-5M8.5 13.5l1.3 1.3M6.5 16.3l1 1"/>'],
+  muffin: ['Muffin', '<path d="M6 12h12l-1.5 8h-9zM10 12l.4 8M14 12l-.4 8"/><path d="M5 12a3 3 0 0 1 1.2-5A4 4 0 0 1 12 4.3 4 4 0 0 1 17.8 7 3 3 0 0 1 19 12"/>'],
+  aehre: ['Ähre', '<path d="M12 21V9"/><path d="M12 9c-1.3-1-1.6-3 0-5.5 1.6 2.5 1.3 4.5 0 5.5zM12 13.5c-2.6 0-4.2-1.5-4.6-3.6 2.6 0 4.2 1.5 4.6 3.6zM12 13.5c2.6 0 4.2-1.5 4.6-3.6-2.6 0-4.2 1.5-4.6 3.6zM12 18c-2.6 0-4.2-1.5-4.6-3.6 2.6 0 4.2 1.5 4.6 3.6zM12 18c2.6 0 4.2-1.5 4.6-3.6-2.6 0-4.2 1.5-4.6 3.6z"/>'],
+  brot: ['Brot', '<path d="M5.5 20v-8.6A3.6 3.6 0 0 1 4 8.5C4 6 7.5 4 12 4s8 2 8 4.5a3.6 3.6 0 0 1-1.5 2.9V20z"/><path d="M9 8.5l1.5 1.5M13.5 8l1.5 1.5"/>'],
+  glas: ['Einmachglas', '<path d="M7 3h10v3H7zM7.5 6C6 7 5 8 5 10v8a3 3 0 0 0 3 3h8a3 3 0 0 0 3-3v-8c0-2-1-3-2.5-4M5 12h14"/><circle cx="12" cy="16.5" r="1.8"/>'],
+  nudeln: ['Nudeln', '<path d="M3 12h18a9 9 0 0 1-18 0zM8 12V8.5c0-2 1.5-2 1.5-4.5M12 12V7.5c0-2 1.5-2 1.5-4.5M16 12V9"/>'],
+  eis: ['Eis', '<path d="M7.5 11 12 21l4.5-10M6.5 11a5.5 5.5 0 0 1 11 0z"/>'],
+  suppe: ['Suppe', '<path d="M3 11h18a9 9 0 0 1-18 0zM9 7.5c0-1 1-1.5 1-2.8M14 7.5c0-1 1-1.5 1-2.8"/>'],
+  fisch: ['Fisch', '<path d="M3 12c3-5 9-6 13-2l4-3v10l-4-3c-4 4-10 3-13-2z"/><path d="M7.5 11h.01" stroke-width="2.6"/>'],
+  pizza: ['Pizza', '<path d="M12 21 3.5 6.5c5-3 12-3 17 0z"/><path d="M4.8 8.7c4.6-2.4 9.8-2.4 14.4 0"/><circle cx="11" cy="11.5" r="1.1"/><circle cx="14.2" cy="14" r="1.1"/>'],
+  apfel: ['Apfel', '<path d="M12 7.5c-2-1.5-7-1-7 4.5S8.5 21 10 21c1 0 1.2-.5 2-.5s1 .5 2 .5c1.5 0 5-4 5-9S14 6 12 7.5z"/><path d="M12 7.5c0-2 1-3.5 3-4.2"/>'],
+  tasse: ['Tasse', '<path d="M4 9h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM17 11h1.5a2.5 2.5 0 0 1 0 5H17M8 3.5c-.6 1 .6 2 0 3M12 3.5c-.6 1 .6 2 0 3"/>'],
+  herz: ['Herz', '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>']
+};
+const KAT_SYMBOL_NAMEN = Object.keys(KAT_SYMBOLE);
+const STANDARD_SYMBOL = { essentials: 'streuer', grundlagen: 'besen', hauptgerichte: 'teller', 'ohne-fleisch': 'blatt', beilagen: 'karotte', backen: 'muffin', brotbacken: 'aehre', brot: 'brot', einkochen: 'glas', nudeln: 'nudeln', nachtisch: 'eis' };
+const symName = c => (c && (KAT_SYMBOLE[c.icon] ? c.icon : STANDARD_SYMBOL[c.id])) || 'topf';
+const katSvg = (name, size = 22) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${(KAT_SYMBOLE[name] || KAT_SYMBOLE.topf)[1]}</svg>`;
 
 /* Farben wie in der Reisen-App: [heller Hintergrund, Farbe, dunkel] */
 const FARBEN = {
@@ -313,7 +339,7 @@ async function setPhoto(id, file0) {
 const thumb = (r, cls = 'thumb') => {
   const src = photoSrc(r.photo), [bg, fg] = catColor(r.cat);
   return src ? `<span class="${cls}" style="background-image:url('${esc(src)}')"></span>`
-    : `<span class="${cls} nophoto" style="background:${bg};color:${fg}">${I.pot}</span>`;
+    : `<span class="${cls} nophoto" style="background:${bg};color:${fg}">${katSvg(symName(cat(r.cat)))}</span>`;
 };
 
 /* ---------- Mengen umrechnen ---------- */
@@ -415,8 +441,8 @@ function homeBody() {
       <div class="recent">${recent.map(r => `<a class="rcard" href="#/rezept/${encodeURIComponent(r.id)}">${thumb(r, 'rphoto')}<span class="rname">${esc(r.name)}</span></a>`).join('')}</div></section>` : ''}
     <section class="group"><div class="grouphead"><span class="grouptitle">Kategorien</span></div>
       <div class="catgrid">${view.cats.map(c => { const [bg, fg] = FARBEN[c.color] || FARBEN.grau, n = recipesIn(c.id).length;
-        return `<a class="cattile" href="#/kategorie/${encodeURIComponent(c.id)}"><span class="catdot" style="background:${bg}"><span style="background:${fg}"></span></span><span class="catname">${esc(c.name)}</span><span class="catn">${n || ''}</span></a>`; }).join('')}
-      ${loose.length ? `<a class="cattile" href="#/kategorie/"><span class="catdot" style="background:#ECEBE7"><span style="background:#6B6A65"></span></span><span class="catname">Ohne Kategorie</span><span class="catn">${loose.length}</span></a>` : ''}</div>
+        return `<a class="cattile" href="#/kategorie/${encodeURIComponent(c.id)}"><span class="catdot" style="background:${bg};color:${fg}">${katSvg(symName(c))}</span><span class="catname">${esc(c.name)}</span><span class="catn">${n || ''}</span></a>`; }).join('')}
+      ${loose.length ? `<a class="cattile" href="#/kategorie/"><span class="catdot" style="background:#ECEBE7;color:#6B6A65">${katSvg('topf')}</span><span class="catname">Ohne Kategorie</span><span class="catn">${loose.length}</span></a>` : ''}</div>
     </section>`;
 }
 function vHome() {
@@ -446,7 +472,7 @@ function vRecipe(id) {
   const steps = r.steps.filter(s => s.trim());
   return `<div class="screen">
     <div class="rhero ${src ? '' : 'nophoto'}" style="${src ? `background-image:url('${esc(src)}')` : `background:${bg};color:${fg}`}">
-      ${src ? '' : `<span class="rheroicon">${I.pot}</span>`}
+      ${src ? '' : `<span class="rheroicon">${katSvg(symName(cat(r.cat)), 44)}</span>`}
       <div class="rherobar"><a class="pill" href="#/kategorie/${encodeURIComponent(c ? c.id : '')}">${I.back}${esc(c ? c.name : 'Rezepte')}</a>
         <a class="pill round" href="#/rezept/${encodeURIComponent(id)}/bearbeiten" aria-label="Rezept bearbeiten">${I.pen}</a></div>
     </div>
@@ -497,21 +523,29 @@ function vEdit(id) {
     </main>
   </div>`;
 }
-let catDel = null;
+let catDel = null, catPick = null;
+function catPicker(c) {
+  const [bg, fg] = FARBEN[c.color] || FARBEN.grau, akt = symName(c);
+  return `<div class="catpicker">
+    <div class="pickgrid">${KAT_SYMBOL_NAMEN.map(n => `<button class="pickicon ${n === akt ? 'on' : ''}" data-act="catIcon" data-c="${esc(c.id)}" data-i="${n}" style="${n === akt ? `background:${bg};color:${fg}` : ''}" aria-label="${esc(KAT_SYMBOLE[n][0])}">${katSvg(n)}</button>`).join('')}</div>
+    <div class="pickcolors">${FARB_NAMEN.map(f => `<button class="swatch ${f === c.color ? 'on' : ''}" data-act="catColorSet" data-c="${esc(c.id)}" data-f="${f}" style="background:${FARBEN[f][0]};border-color:${FARBEN[f][1]}" aria-label="Farbe ${f}"><span style="background:${FARBEN[f][1]}"></span></button>`).join('')}</div>
+  </div>`;
+}
 function vCats() {
   return `<div class="screen">
     <header class="top">${topBar('', '', `<a class="textbtn strong" href="#/">Fertig</a>`)}<h1>Kategorien</h1></header>
     <main class="content">
       <div class="card">${view.cats.map((c, i) => { const [bg, fg] = FARBEN[c.color] || FARBEN.grau, n = recipesIn(c.id).length;
-        return `<div class="erow catrow"><button class="swatch on" data-act="catColor" data-c="${esc(c.id)}" style="background:${bg};border-color:${fg}" aria-label="Farbe wechseln"><span style="background:${fg};opacity:1"></span></button>
+        return `<div class="erow catrow"><button class="catdot catbtn ${catPick === c.id ? 'open' : ''}" data-act="catPick" data-c="${esc(c.id)}" style="background:${bg};color:${fg}" aria-label="Symbol und Farbe wählen">${katSvg(symName(c))}</button>
           <input class="catinput" data-cat="${esc(c.id)}" value="${esc(c.name)}" aria-label="Name der Kategorie">
           <button class="iconbtn small" data-act="catMove" data-c="${esc(c.id)}" data-d="-1" ${i ? '' : 'disabled'} aria-label="Nach oben">${I.up}</button>
           <button class="iconbtn small" data-act="catMove" data-c="${esc(c.id)}" data-d="1" ${i < view.cats.length - 1 ? '' : 'disabled'} aria-label="Nach unten">${I.down}</button>
           <button class="minus" data-act="catDel" data-c="${esc(c.id)}" aria-label="Kategorie löschen"><span></span></button></div>
+          ${catPick === c.id ? catPicker(c) : ''}
           ${catDel === c.id ? `<div class="para" style="color:var(--danger)">${n ? `Erst die ${n} Rezept${n === 1 ? '' : 'e'} verschieben, dann löschen.` : 'Leere Kategorie löschen? Noch einmal auf das rote Minus tippen.'}</div>` : ''}`; }).join('')}
         <div class="addrow"><span class="plus">+</span><input data-act="catAdd" placeholder="Neue Kategorie" enterkeyhint="done"></div>
       </div>
-      <p class="hint">Farbpunkt antippen wechselt die Farbe. Löschen geht nur bei leeren Kategorien.</p>
+      <p class="hint">Symbol antippen, um Symbol und Farbe zu wählen. Löschen geht nur bei leeren Kategorien.</p>
     </main>
   </div>`;
 }
@@ -659,6 +693,9 @@ document.addEventListener('click', e => {
     }
     case 'photoDel': { const old = view.recipes[id].photo; commit({ t: 'setRecipe', id, patch: { photo: '' } }); if (old) dbxApi('files/delete_v2', { path: old }).catch(() => {}); break; }
     case 'catColor': { const c = cat(el.dataset.c), i = FARB_NAMEN.indexOf(c.color); commit({ t: 'setCat', id: c.id, patch: { color: FARB_NAMEN[(i + 1) % FARB_NAMEN.length] } }); break; }
+    case 'catPick': catPick = catPick === el.dataset.c ? null : el.dataset.c; render(); break;
+    case 'catIcon': commit({ t: 'setCat', id: el.dataset.c, patch: { icon: el.dataset.i } }); break;
+    case 'catColorSet': commit({ t: 'setCat', id: el.dataset.c, patch: { color: el.dataset.f } }); break;
     case 'catMove': commit({ t: 'moveCat', id: el.dataset.c, dir: +el.dataset.d }); break;
     case 'catDel': {
       const c = el.dataset.c;
@@ -760,7 +797,7 @@ async function boot() {
 }
 let lastEdit = null;
 window.addEventListener('hashchange', () => {
-  delAsk = null; catDel = null; if (route().v !== 'home') search = '';
+  delAsk = null; catDel = null; catPick = null; if (route().v !== 'home') search = '';
   const r = route();
   if (lastEdit && !(r.v === 'edit' && r.id === lastEdit)) { // neues Rezept ohne Inhalt wieder verwerfen
     const x = view.recipes[lastEdit];

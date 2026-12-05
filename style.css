@@ -459,7 +459,6 @@ textarea.tnotesview:focus { background: var(--bg); border-radius: 8px; box-shado
 .cattile { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 8px 12px; background: var(--card); border: 1px solid var(--cardline); border-radius: 14px; text-decoration: none; color: var(--ink); }
 .cattile:active { background: var(--sel); }
 .catdot { flex: none; width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; }
-.catdot span { width: 12px; height: 12px; border-radius: 6px; }
 .catname { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; line-height: 1.2; hyphens: auto; -webkit-hyphens: auto; overflow-wrap: break-word; }
 .catn { flex: none; font-size: 13px; color: var(--muted); }
 .recent { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
@@ -501,6 +500,14 @@ textarea.tnotesview:focus { background: var(--bg); border-radius: 8px; box-shado
 .filebtn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: auto; flex: 1; min-width: 160px; cursor: pointer; }
 .catrow { gap: 4px; padding-left: 10px; }
 .catrow .swatch { flex: none; }
+.catbtn { border: 0; padding: 0; width: 38px; height: 38px; border-radius: 11px; cursor: pointer; }
+.catbtn.open { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px currentColor; }
+.catpicker { padding: 4px 14px 14px; border-bottom: 1px solid var(--line, var(--cardline)); }
+.pickgrid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.pickicon { aspect-ratio: 1; border: 0; border-radius: 11px; background: transparent; color: var(--ink); display: grid; place-items: center; padding: 0; cursor: pointer; }
+.pickicon:active { background: var(--sel); }
+.pickicon.on { box-shadow: inset 0 0 0 2px currentColor; }
+.pickcolors { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
 .catinput { flex: 1; min-width: 0; font-size: 17px; border: 0; border-bottom: 2px solid transparent; background: transparent; padding: 8px 4px; outline: none; }
 .catinput:focus { border-bottom-color: var(--accent); }
 /* Kochen */
