@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 5;
+const APP_VERSION = 6;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -387,6 +387,74 @@ const ingHtml = (text, k) => {
   return `<li class="ing"><span class="qty">${esc(p.qty)}</span><span class="ingtext">${esc(p.rest)}</span></li>`;
 };
 
+/* ---------- Garschritte: Ofen/Herd, Temperatur und Zeit aus dem Text erkennen ---------- */
+const DEV_RE = /(holz\s*backofen|holzofen|elektro-?\s*stein\s*backofen|elektro-?\s*steinofen|stein\s*backofen|steinofen|haushalts\s*backofen|auf dem herd|im ofen|backofen)/gi;
+function garOne(s, devHint, prevDev) {
+  let dev = devHint || '';
+  if (!dev) {
+    if (/holz\s*backofen|holzofen/i.test(s)) dev = 'Holzbackofen';
+    else if (/stein\s*backofen|steinofen/i.test(s)) dev = 'Steinbackofen';
+    else if (/backofen|\bofen\b|umluft|ober-?\s*\/?\s*(und\s*)?unterhitze|\bgrill|niedertemperatur|backstein|intervall|schwadomat|\bbacken\b|einschießen/i.test(s)) dev = 'Backofen';
+    else if (/\bherd\b|kochfeld|(mittlerer|starker|schwacher|kleiner|hoher|niedriger|großer)\s+hitze|köcheln|kochen lassen|aufkochen|simmern|schmoren/i.test(s)) dev = 'Herd';
+  }
+  let mode = '';
+  if (/umluft/i.test(s)) mode = 'Umluft';
+  else if (/ober-?\s*\/?\s*(und\s*)?unterhitze/i.test(s) && !/oberhitze\s*\d/i.test(s)) mode = 'Ober-/Unterhitze';
+  else if (/niedertemperatur/i.test(s)) mode = 'Niedertemperatur';
+  else if (/intervall[- ]?plus/i.test(s)) mode = 'Intervall Plus';
+  else if (/intervall/i.test(s)) mode = 'Intervall-Dampf';
+  else if (/schwadomat|mit dampf/i.test(s)) mode = 'mit Dampf';
+  else if (/\bgrill\b|unter dem grill|grill des/i.test(s)) mode = 'Grill';
+  const prog = (s.match(/programm\s+(P\d+)/i) || [])[1]; if (prog) mode = 'Programm ' + prog;
+  const ou = s.match(/oberhitze\s*(\d{2,3})\s*(?:°|grad)?\s*c?,?\s*(?:und\s*)?unterhitze\s*(\d{2,3})/i);
+  const t = s.replace(/(\d{2,3})\s*(?:°|grad)\s*(?:c\b)?\s*(drehen|wenden)/gi, '').replace(/kerntemperatur\s*(?:von\s*)?\d{2,3}\s*(?:°|grad)?\s*c?/gi, '');
+  const rng = t.match(/(\d{2,3})\s*[-–]\s*(\d{2,3})\s*(?:°|grad)/i);
+  const temps = [...t.matchAll(/(\d{2,3})\s*(?:°|grad)/gi)].map(m => +m[1]).filter(x => x >= 30 && x <= 500);
+  if (!dev && temps.some(x => x >= 100) && /(brat|gar|back|röst|schmor)/i.test(s)) dev = 'Backofen';
+  if (!dev && prevDev && /\d\s*(minuten|min|std|stunden?)/i.test(s) && /(bräun|brat|back|gar|schmor|köchel|weiter)/i.test(s)) dev = prevDev; // Fortsetzung des vorigen Garschritts
+  if (!dev) return null;
+  const kern = (s.match(/kerntemperatur\s*(?:von\s*)?(\d{2,3})/i) || [])[1];
+  const hitze = (s.match(/(mittlerer|starker|schwacher|kleiner|hoher|niedriger|großer)\s+hitze/i) || [])[1];
+  const tm = s.match(/(\d+(?:[,.]\d+)?(?:\s*(?:[-–]|bis)\s*\d+(?:[,.]\d+)?)?)\s*(minuten|min\.?|std\.?|stunden?|h)(?![a-zäöü])/i);
+  const time = tm ? tm[1].replace(/\s*(?:-|–|bis)\s*/, '–') + (/^(std|stunde|h)/i.test(tm[2]) ? ' Std.' : ' Min.') : '';
+  let temp = '';
+  if (ou) temp = 'oben ' + ou[1] + ' °C · unten ' + ou[2] + ' °C';
+  else if (rng) temp = rng[1] + '–' + rng[2] + ' °C';
+  else if (temps.length > 1 && temps[0] !== temps[1]) temp = temps[0] + ' → ' + temps[1] + ' °C';
+  else if (temps.length) temp = temps[0] + ' °C';
+  else if (hitze) temp = hitze.replace(/r$/, '').replace(/^./, c => c.toUpperCase()) + ' Hitze';
+  if (dev === 'Herd' && !time && !hitze) return null;
+  if (dev !== 'Herd' && !temp && !time && !mode) return null;
+  return { dev, mode, temp, time, kern: kern ? kern + ' °C' : '' };
+}
+function garInfo(text, prevDev) {
+  const s = String(text || '');
+  if (/\d+\s*(sek|min)\.?\s*\/|varoma|teigstufe|linkslauf/i.test(s)) return null; // Thermomix-Schritte bleiben normale Schritte
+  const hits = [...s.matchAll(DEV_RE)];
+  const norm = w => /holz/i.test(w) ? 'Holzbackofen' : /stein/i.test(w) ? 'Steinbackofen' : /herd/i.test(w) ? 'Herd' : 'Backofen';
+  if (new Set(hits.map(h => norm(h[0]))).size > 1) { // mehrere Geräte zur Wahl, z. B. Holzbackofen oder Steinbackofen
+    const out = [];
+    hits.forEach((h, i) => { const g = garOne(s.slice(i ? h.index : 0, hits[i + 1] ? hits[i + 1].index : s.length), norm(h[0])); if (g && !out.some(o => o.dev === g.dev && o.temp === g.temp)) out.push(g); });
+    return out.length ? out : null;
+  }
+  const g = garOne(s, '', prevDev); return g ? [g] : null;
+}
+function garList(steps) { // Garinfos für alle Schritte; ein Schritt ohne Gerät erbt es vom direkt vorigen Garschritt
+  let prev = '';
+  return steps.map(t => { const g = garInfo(t, prev); prev = g ? g[g.length - 1].dev : ''; return g; });
+}
+const GAR_ICON = {
+  Herd: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c1 3 4.5 4.8 4.5 9.2A4.5 4.5 0 0 1 12 17a4.5 4.5 0 0 1-4.5-4.8c0-2 1-3.2 2-4 .2 1.6.9 2.6 2 3C11.2 8.6 11.3 5.4 12 3zM6 21h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  oven: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="7" y="10" width="10" height="7" rx="1.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7.5 7h.01M11 7h.01M14.5 7h2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+};
+const garHtml = list => `<div class="gar">${list.map(g => `<div class="garrow"><span class="gardev">${g.dev === 'Herd' ? GAR_ICON.Herd : GAR_ICON.oven}${esc(g.dev)}${g.mode ? ` · ${esc(g.mode)}` : ''}</span>
+  ${g.temp ? `<span class="garchip temp">${esc(g.temp)}</span>` : ''}${g.time ? `<span class="garchip time">⏱ ${esc(g.time)}</span>` : ''}${g.kern ? `<span class="garchip">Kern ${esc(g.kern)}</span>` : ''}</div>`).join('')}</div>`;
+function preheat(steps) { // erster Ofen-Schritt mit Temperatur, als Hinweis zum Vorheizen
+  for (const s of steps) { const g = garInfo(s); const o = g && g.find(x => x.dev !== 'Herd' && /\d/.test(x.temp)); if (o) return o; }
+  return null;
+}
+const preheatHtml = steps => { const o = preheat(steps); return o ? `<div class="preheat">${GAR_ICON.oven}<span><b>Vorheizen:</b> ${esc(o.dev)}${o.mode ? ', ' + esc(o.mode) : ''}, ${esc(o.temp)}</span></div>` : ''; };
+
 /* ---------- Kochen: Fortschritt nur auf diesem Gerät ---------- */
 const runs = lsGet('runs', {});
 const saveRuns = () => lsSet('runs', runs);
@@ -493,7 +561,7 @@ function vRecipe(id) {
       ${r.ingredients.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">Zutaten</span></div>
         <ul class="card inglist">${r.ingredients.map(t => ingHtml(t, k)).join('')}</ul></section>` : ''}
       ${steps.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">Zubereitung</span></div>
-        <ol class="card steplist">${steps.map((s, i) => `<li><span class="stepn">${i + 1}</span><span class="steptext">${linkify(s)}</span></li>`).join('')}</ol></section>` : ''}
+        ${preheatHtml(steps)}<ol class="card steplist">${(gl => steps.map((s, i) => { const g = gl[i]; return `<li class="${g ? 'garstep' : ''}"><span class="stepn">${i + 1}</span><span class="stepbody">${g ? garHtml(g) : ''}<span class="steptext">${linkify(s)}</span></span></li>`; }).join(''))(garList(steps))}</ol></section>` : ''}
       ${!note && r.notes ? `<section class="group"><div class="grouphead"><span class="grouptitle">Notizen</span></div><div class="card"><div class="para notes">${linkify(r.notes)}</div></div></section>` : ''}
       ${r.pdf ? `<section class="group"><div class="grouphead"><span class="grouptitle">Original</span></div><div class="card">${photoSrc(r.pdf) ? `<a class="row" href="${esc(photoSrc(r.pdf))}" target="_blank" rel="noopener">${I.doc}<span class="label">Original-PDF öffnen</span><span class="chev">${I.chev}</span></a>` : `<div class="row">${I.doc}<span class="label" style="color:var(--muted)">Original-PDF wird geladen …</span></div>`}</div></section>` : ''}
       ${r.source ? `<section class="group"><div class="grouphead"><span class="grouptitle">Quelle</span></div><div class="card"><a class="row" href="${esc(linkHref(r.source))}" target="_blank" rel="noopener">${I.link}<span class="label">${esc(/^(https?:|www\.)/i.test(r.source) ? linkShort(r.source) : r.source)}</span><span class="chev">${I.chev}</span></a></div></section>` : ''}
@@ -529,7 +597,7 @@ function vEdit(id) {
         <span class="hint" style="padding:0">Eine Zutat pro Zeile, Menge vorne. Eine Zeile mit Doppelpunkt am Ende wird Zwischenüberschrift (z. B. „Für die Soße:“).</span></div></div></section>
       <section class="group"><div class="grouphead"><span class="grouptitle">Zubereitung</span></div>
         <div class="card"><div class="field"><textarea data-f="steps" rows="10" placeholder="Schritte durch eine Leerzeile trennen">${esc(r.steps.join('\n\n'))}</textarea>
-        <span class="hint" style="padding:0">Zwischen zwei Schritten eine Leerzeile lassen. Die Nummern macht die App.</span></div></div></section>
+        <span class="hint" style="padding:0">Zwischen zwei Schritten eine Leerzeile lassen. Die Nummern macht die App. Steht in einem Schritt Ofen oder Herd mit Temperatur oder Zeit (z. B. „bei 200 Grad Ober-/Unterhitze 75 Min. backen“), wird er als Garschritt hervorgehoben.</span></div></div></section>
       <section class="group"><div class="grouphead"><span class="grouptitle">Notizen und Quelle</span></div>
         <div class="card"><div class="field"><label for="f-notes">Notizen</label><textarea id="f-notes" data-f="notes" rows="3" placeholder="Tipps, Varianten, was beim letzten Mal anders war">${esc(r.notes || '')}</textarea></div>
         <div class="field"><label for="f-source">Quelle (Link oder Buch)</label><input id="f-source" data-f="source" value="${esc(r.source || '')}" placeholder="https://… oder „Kochbuch S. 42“" autocapitalize="off"></div></div></section>
@@ -596,7 +664,7 @@ function vCook(id) {
     const d = done.has(x.key);
     if (o === 0) {
       if (tab === 'z') { const p = ingParts(x.text, k); return `<div class="wslot w0 ${d ? 'isdone' : ''}">${x.head ? `<span class="whead">${esc(x.head)}</span>` : ''}${p.qty ? `<span class="wqty">${esc(p.qty)}</span>` : ''}<span class="wtext">${esc(p.rest)}</span></div>`; }
-      return `<div class="wslot w0 step ${d ? 'isdone' : ''}"><span class="whead">Schritt ${x.n} von ${seq.length}</span><span class="wtext">${esc(x.text)}</span></div>`;
+      { const g = garList(r.steps)[x.i]; return `<div class="wslot w0 step ${g ? 'garstep' : ''} ${d ? 'isdone' : ''}"><span class="whead">Schritt ${x.n} von ${seq.length}</span>${g ? garHtml(g) : ''}<span class="wtext">${esc(x.text)}</span></div>`; }
     }
     return `<button class="wslot ${cls[o]} ${d ? 'isdone' : ''}" data-act="cookJump" data-i="${ci + o}">${d ? `<span class="wtick">${I.tick(16, 'currentColor', 2.4)}</span>` : ''}<span class="wtext">${esc(label(x))}</span></button>`;
   }).join('');

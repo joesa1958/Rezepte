@@ -532,3 +532,22 @@ textarea.tnotesview:focus { background: var(--bg); border-radius: 8px; box-shado
 .bigphoto { position: fixed; inset: 0; z-index: 50; background: #000; overflow: auto; -webkit-overflow-scrolling: touch; display: flex; align-items: flex-start; justify-content: center; }
 .bigphoto img { width: 100%; height: auto; margin: auto 0; touch-action: pinch-zoom; }
 .bigclose { position: fixed; top: calc(var(--safe-top, 0px) + 12px); right: 12px; background: rgba(255,255,255,.9); color: #000; border-radius: 18px; padding: 8px 14px; font-weight: 600; font-size: 15px; }
+
+/* Garschritte (Version 6) */
+.stepbody { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.steplist li.garstep { margin: 4px -8px; padding: 12px 8px; border-radius: 12px; background: rgba(232, 124, 40, .09); border-top-color: transparent; }
+.steplist li.garstep + li { border-top-color: transparent; }
+.steplist li.garstep .stepn { background: rgba(232, 124, 40, .18); color: #b5520f; }
+.gar { display: flex; flex-direction: column; gap: 6px; }
+.garrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.gardev { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 600; color: #b5520f; margin-right: 2px; }
+.garchip { display: inline-flex; align-items: center; min-height: 28px; padding: 2px 10px; border-radius: 14px; background: #fff; border: 1px solid rgba(232, 124, 40, .35); font-size: 15px; font-weight: 700; color: #7a3a0c; white-space: nowrap; }
+.garchip.temp { font-size: 16px; }
+.preheat { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; padding: 10px 14px; border-radius: 12px; background: rgba(232, 124, 40, .09); color: #7a3a0c; font-size: 15px; }
+.preheat svg { flex: none; color: #b5520f; }
+.w0.garstep { gap: 10px; }
+.w0.garstep .gar { margin: 2px 0 4px; }
+.w0.garstep .garchip { font-size: 18px; min-height: 34px; padding: 3px 12px; border-radius: 17px; }
+.w0.garstep .gardev { font-size: 17px; }
+.gardev { width: 100%; }
+.w0.garstep .garrow { justify-content: center; }
