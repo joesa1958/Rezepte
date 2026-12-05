@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 3;
+const APP_VERSION = 4;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -41,6 +41,7 @@ const I = {
   doc: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   camera: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-2.5h6L17 8h3v11H4zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   link: '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  grip: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14M5 12h14M5 16h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
   up: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   down: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   arrow: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -125,6 +126,7 @@ function applyOp(doc, op) {
     case 'addCat': if (!doc.cats.some(c => c.id === op.id)) doc.cats.push({ id: op.id, name: op.name, color: op.color }); break;
     case 'setCat': { const c = doc.cats.find(x => x.id === op.id); if (c) Object.assign(c, op.patch); break; }
     case 'delCat': doc.cats = doc.cats.filter(c => c.id !== op.id); break;
+    case 'orderCats': { const pos = new Map(op.ids.map((x, i) => [x, i])); doc.cats.sort((a, b) => (pos.has(a.id) ? pos.get(a.id) : 999) - (pos.has(b.id) ? pos.get(b.id) : 999)); break; }
     case 'moveCat': {
       const i = doc.cats.findIndex(c => c.id === op.id), j = i + op.dir;
       if (i < 0 || j < 0 || j >= doc.cats.length) break;
@@ -540,16 +542,15 @@ function vCats() {
     <header class="top">${topBar('', '', `<a class="textbtn strong" href="#/">Fertig</a>`)}<h1>Kategorien</h1></header>
     <main class="content">
       <div class="card">${view.cats.map((c, i) => { const [bg, fg] = FARBEN[c.color] || FARBEN.grau, n = recipesIn(c.id).length;
-        return `<div class="erow catrow"><button class="catdot catbtn ${catPick === c.id ? 'open' : ''}" data-act="catPick" data-c="${esc(c.id)}" style="background:${bg};color:${fg}" aria-label="Symbol und Farbe wählen">${katSvg(symName(c))}</button>
+        return `<div class="catitem" data-id="${esc(c.id)}"><div class="erow catrow"><button class="catdot catbtn ${catPick === c.id ? 'open' : ''}" data-act="catPick" data-c="${esc(c.id)}" style="background:${bg};color:${fg}" aria-label="Symbol und Farbe wählen">${katSvg(symName(c))}</button>
           <input class="catinput" data-cat="${esc(c.id)}" value="${esc(c.name)}" aria-label="Name der Kategorie">
-          <button class="iconbtn small" data-act="catMove" data-c="${esc(c.id)}" data-d="-1" ${i ? '' : 'disabled'} aria-label="Nach oben">${I.up}</button>
-          <button class="iconbtn small" data-act="catMove" data-c="${esc(c.id)}" data-d="1" ${i < view.cats.length - 1 ? '' : 'disabled'} aria-label="Nach unten">${I.down}</button>
-          <button class="minus" data-act="catDel" data-c="${esc(c.id)}" aria-label="Kategorie löschen"><span></span></button></div>
+          <button class="minus" data-act="catDel" data-c="${esc(c.id)}" aria-label="Kategorie löschen"><span></span></button>
+          <span class="draghandle" aria-label="Zum Verschieben ziehen">${I.grip}</span></div>
           ${catPick === c.id ? catPicker(c) : ''}
-          ${catDel === c.id ? `<div class="para" style="color:var(--danger)">${n ? `Erst die ${n} Rezept${n === 1 ? '' : 'e'} verschieben, dann löschen.` : 'Leere Kategorie löschen? Noch einmal auf das rote Minus tippen.'}</div>` : ''}`; }).join('')}
+          ${catDel === c.id ? `<div class="para" style="color:var(--danger)">${n ? `Erst die ${n} Rezept${n === 1 ? '' : 'e'} verschieben, dann löschen.` : 'Leere Kategorie löschen? Noch einmal auf das rote Minus tippen.'}</div>` : ''}</div>`; }).join('')}
         <div class="addrow"><span class="plus">+</span><input data-act="catAdd" placeholder="Neue Kategorie" enterkeyhint="done"></div>
       </div>
-      <p class="hint">Symbol antippen, um Symbol und Farbe zu wählen. Löschen geht nur bei leeren Kategorien.</p>
+      <p class="hint">Symbol antippen, um Symbol und Farbe zu wählen. Am Griff rechts ziehen, um die Reihenfolge zu ändern. Löschen geht nur bei leeren Kategorien.</p>
     </main>
   </div>`;
 }
@@ -1009,3 +1010,27 @@ document.addEventListener('touchstart', e => {
   t.addEventListener('touchend', wEnd); t.addEventListener('touchcancel', wEnd);
 }, { passive: true });
 document.addEventListener('click', e => { if (wSwallow && e.target.closest && e.target.closest('.wheelwrap')) { e.stopPropagation(); e.preventDefault(); } }, true);
+
+/* Kategorien per Griff verschieben */
+let catDrag = null;
+document.addEventListener('pointerdown', e => {
+  const h = e.target.closest('.draghandle'); if (!h) return;
+  const item = h.closest('.catitem'), list = [...document.querySelectorAll('.catitem')];
+  e.preventDefault(); h.setPointerCapture(e.pointerId);
+  catDrag = { item, list, h, y0: e.clientY, idx: list.indexOf(item), to: list.indexOf(item), hgt: item.getBoundingClientRect().height, tops: list.map(x => x.getBoundingClientRect().top), hs: list.map(x => x.getBoundingClientRect().height) };
+  item.classList.add('dragging');
+});
+document.addEventListener('pointermove', e => {
+  if (!catDrag) return; e.preventDefault();
+  const d = catDrag, dy = e.clientY - d.y0, mid = d.tops[d.idx] + dy + d.hgt / 2;
+  let to = 0; d.list.forEach((x, i) => { if (i !== d.idx && d.tops[i] + d.hs[i] / 2 < mid) to++; });
+  d.to = to;
+  d.item.style.transform = `translateY(${dy}px)`;
+  d.list.forEach((x, i) => { if (x === d.item) return; x.style.transform = (d.idx < to && i > d.idx && i <= to) ? `translateY(${-d.hgt}px)` : (d.idx > to && i >= to && i < d.idx) ? `translateY(${d.hgt}px)` : ''; });
+}, { passive: false });
+function endCatDrag() {
+  if (!catDrag) return; const d = catDrag; catDrag = null;
+  d.list.forEach(x => { x.style.transform = ''; }); d.item.classList.remove('dragging');
+  if (d.to !== d.idx) { const ids = d.list.map(x => x.dataset.id); ids.splice(d.to, 0, ids.splice(d.idx, 1)[0]); commit({ t: 'orderCats', ids }); }
+}
+document.addEventListener('pointerup', endCatDrag); document.addEventListener('pointercancel', endCatDrag);

@@ -523,3 +523,7 @@ textarea.tnotesview:focus { background: var(--bg); border-radius: 8px; box-shado
 .importhint { background: #E1ECFB; border-color: #C5D9F5; }
 .importhint .para { color: #134E99; }
 .primary.filebtn { color: #fff; cursor: pointer; }
+.catitem { position: relative; background: var(--card); transition: transform .15s; }
+.catitem.dragging { transition: none; z-index: 5; box-shadow: 0 8px 24px rgba(0,0,0,.15); border-radius: 12px; }
+.draghandle { flex: none; width: 40px; height: 44px; display: grid; place-items: center; color: var(--muted, #8a8a85); touch-action: none; cursor: grab; }
+.catrow .minus { margin-right: 2px; }
