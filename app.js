@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 6;
+const APP_VERSION = 7;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -116,7 +116,7 @@ function ensureDoc(doc) {
 const emptyDoc = () => ensureDoc({});
 const cat = id => view.cats.find(c => c.id === id);
 const catColor = id => FARBEN[(cat(id) || {}).color] || FARBEN.grau;
-const recipesIn = cid => Object.values(view.recipes).filter(r => (cat(r.cat) ? r.cat : '') === cid).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+const recipesIn = cid => Object.values(view.recipes).filter(r => (cat(r.cat) ? r.cat : '') === cid).sort((a, b) => (a.pos ?? 1e9) - (b.pos ?? 1e9) || a.name.localeCompare(b.name, 'de')); // eigene Reihenfolge, sonst nach Name
 
 function applyOp(doc, op) {
   switch (op.t) {
@@ -126,6 +126,7 @@ function applyOp(doc, op) {
     case 'addCat': if (!doc.cats.some(c => c.id === op.id)) doc.cats.push({ id: op.id, name: op.name, color: op.color }); break;
     case 'setCat': { const c = doc.cats.find(x => x.id === op.id); if (c) Object.assign(c, op.patch); break; }
     case 'delCat': doc.cats = doc.cats.filter(c => c.id !== op.id); break;
+    case 'orderRecipes': op.ids.forEach((x, i) => { if (doc.recipes[x]) doc.recipes[x].pos = i; }); break;
     case 'orderCats': { const pos = new Map(op.ids.map((x, i) => [x, i])); doc.cats.sort((a, b) => (pos.has(a.id) ? pos.get(a.id) : 999) - (pos.has(b.id) ? pos.get(b.id) : 999)); break; }
     case 'moveCat': {
       const i = doc.cats.findIndex(c => c.id === op.id), j = i + op.dir;
@@ -473,7 +474,7 @@ function runOf(id) {
 /* ---------- Ansichten ---------- */
 function route() {
   const h = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
-  if (h[0] === 'kategorie' && cat(h[1])) return { v: 'cat', id: h[1] };
+  if (h[0] === 'kategorie' && cat(h[1])) return { v: h[2] === 'bearbeiten' ? 'catEdit' : 'cat', id: h[1] };
   if (h[0] === 'rezept' && view.recipes[h[1]]) return { v: h[2] === 'bearbeiten' ? 'edit' : h[2] === 'kochen' ? 'cook' : 'recipe', id: h[1] };
   if (h[0] === 'kategorien') return { v: 'cats' };
   if (h[0] === 'neu') return { v: 'new', id: h[1] || '' };
@@ -482,7 +483,7 @@ function route() {
 }
 const refreshBtn = () => `<button class="iconbtn" data-act="refresh" aria-label="Aktualisieren">${I.refresh}</button>`;
 function topBar(backHref, backLabel, right = '') {
-  return `<div class="bar">${backHref ? `<a class="back" href="${backHref}">${I.back}${esc(backLabel)}</a>` : '<span></span>'}<div class="icons">${right}</div></div>`;
+  return `<div class="bar">${backHref ? `<a class="iconbtn backbtn" href="${backHref}" aria-label="Zurück${backLabel ? ' zu ' + esc(backLabel) : ''}">${I.back}</a>` : backLabel === 'app' ? '<span class="name"><span class="appicon" aria-hidden="true"></span>Rezepte</span>' : '<span></span>'}<div class="icons">${right}</div></div>`; // Zurück nur als runder Pfeil wie in „Unterwegs“
 }
 const foot = () => `<a class="foot" href="#/einstellungen" data-status></a>`;
 
@@ -521,8 +522,8 @@ function homeBody() {
 }
 function vHome() {
   return `<div class="screen">
-    <header class="top">${topBar('', '', `${refreshBtn()}<a class="iconbtn" href="#/kategorien" aria-label="Kategorien bearbeiten">${I.pen}</a><a class="iconbtn" href="#/neu" aria-label="Neues Rezept">${I.plus}</a>`)}
-      <h1>Rezepte</h1>
+    <header class="top">${topBar('', 'app', `${refreshBtn()}<a class="iconbtn" href="#/kategorien" aria-label="Kategorien bearbeiten">${I.pen}</a><a class="iconbtn" href="#/neu" aria-label="Neues Rezept">${I.plus}</a>`)}
+      <h1>Kochen &amp; Backen</h1>
       <label class="searchbox">${I.search}<input type="search" data-act="search" placeholder="Rezept oder Zutat suchen" value="${esc(search)}" autocomplete="off" enterkeyhint="search"></label>
     </header>
     <main class="content" id="homebody">${homeBody()}</main>
@@ -532,11 +533,23 @@ function vHome() {
 function vCat(id) {
   const c = cat(id) || { name: 'Ohne Kategorie' }, list = recipesIn(id);
   return `<div class="screen">
-    <header class="top">${topBar('#/', 'Rezepte', `<a class="iconbtn" href="#/neu/${encodeURIComponent(id)}" aria-label="Neues Rezept">${I.plus}</a>`)}
+    <header class="top">${topBar('#/', 'Rezepte', `${list.length > 1 && cat(id) ? `<a class="iconbtn" href="#/kategorie/${encodeURIComponent(id)}/bearbeiten" aria-label="Reihenfolge ändern">${I.pen}</a>` : ''}<a class="iconbtn" href="#/neu/${encodeURIComponent(id)}" aria-label="Neues Rezept">${I.plus}</a>`)}
       <h1>${esc(c.name)}</h1></header>
     <main class="content">
       ${list.length ? `<div class="card">${list.map(r => recipeRow(r, recipeSub(r))).join('')}</div>`
         : `<div class="card"><div class="empty">Noch keine Rezepte. Mit + legst du eins an.</div></div>`}
+    </main>
+  </div>`;
+}
+function vCatEdit(id) { // Reihenfolge der Rezepte einer Kategorie per Griff
+  const c = cat(id), list = recipesIn(id);
+  return `<div class="screen">
+    <header class="top">${topBar('#/kategorie/' + encodeURIComponent(id), c.name, `<a class="textbtn strong" href="#/kategorie/${encodeURIComponent(id)}">Fertig</a>`)}
+      <h1>${esc(c.name)}</h1></header>
+    <main class="content">
+      <p class="hint">Am Griff rechts ziehen, um die Reihenfolge zu ändern.</p>
+      <div class="card" data-order="recipes">${list.map(r => `<div class="catitem" data-id="${esc(r.id)}"><div class="row rrow">${thumb(r)}<span class="listtext"><span class="listname">${esc(r.name || 'Ohne Namen')}</span><span class="liststat">${esc(recipeSub(r))}</span></span><span class="draghandle" aria-label="Verschieben">${I.grip}</span></div></div>`).join('')}</div>
+      ${list.some(r => r.pos != null) ? `<button class="later" data-act="orderAbc" data-id="${esc(id)}" style="margin-top:12px">Wieder nach Namen sortieren</button>` : ''}
     </main>
   </div>`;
 }
@@ -548,7 +561,7 @@ function vRecipe(id) {
     ${src && bigPhoto === id ? `<div class="bigphoto" data-act="photoClose"><img src="${esc(src)}" alt=""><span class="bigclose">Schließen</span></div>` : ''}
     <div class="rhero ${src ? 'zoomable' : 'nophoto'}" ${src ? 'data-act="photoBig"' : ''} style="${src ? `background-image:url('${esc(src)}')` : `background:${bg};color:${fg}`}">
       ${src ? '' : `<span class="rheroicon">${katSvg(symName(cat(r.cat)), 44)}</span>`}
-      <div class="rherobar"><a class="pill" href="#/kategorie/${encodeURIComponent(c ? c.id : '')}">${I.back}${esc(c ? c.name : 'Rezepte')}</a>
+      <div class="rherobar"><a class="pill round back1" href="#/kategorie/${encodeURIComponent(c ? c.id : '')}" aria-label="Zurück zu ${esc(c ? c.name : 'Rezepte')}">${I.back}</a>
         <a class="pill round" href="#/rezept/${encodeURIComponent(id)}/bearbeiten" aria-label="${note ? 'Notiz' : 'Rezept'} bearbeiten">${I.pen}</a></div>
     </div>
     <main class="content">
@@ -636,7 +649,7 @@ function vCats() {
 function vCook(id) {
   const r = view.recipes[id], run = runOf(id), tab = run.tab, k = factor(r);
   const seq = cookSeq(r, tab), done = new Set(run.done[tab]);
-  const head = `<div class="bar"><a class="back" href="#/rezept/${encodeURIComponent(id)}">${I.back}Rezept</a><div class="icons"><span class="count" style="padding:0 6px">${seq.filter(x => done.has(x.key)).length} / ${seq.length}</span></div></div>`;
+  const head = `<div class="bar"><a class="iconbtn backbtn" href="#/rezept/${encodeURIComponent(id)}" aria-label="Zurück zum Rezept">${I.back}</a><div class="icons"><span class="count" style="padding:0 6px">${seq.filter(x => done.has(x.key)).length} / ${seq.length}</span></div></div>`;
   const tabs = `<div class="cooktabs"><button class="${tab === 'z' ? 'on' : ''}" data-act="cookTab" data-tab="z">Zutaten</button><button class="${tab === 's' ? 'on' : ''}" data-act="cookTab" data-tab="s">Zubereitung</button></div>`;
   const label = x => tab === 'z' ? (() => { const p = ingParts(x.text, k); return (p.qty ? p.qty + ' ' : '') + p.rest; })() : x.text;
   if (!seq.length) return `<div class="screen"><div class="run">${head}<div class="cooktitle">${esc(r.name)}</div>${tabs}
@@ -730,7 +743,7 @@ function autosize(root = document) { root.querySelectorAll('textarea').forEach(t
 function render() {
   const r = route(), key = r.v + (r.id || '');
   const sy = key === lastRouteKey ? window.scrollY : 0;
-  const html = !connected() ? vLogin() : r.v === 'cat' ? vCat(r.id) : r.v === 'recipe' ? vRecipe(r.id) : r.v === 'edit' ? vEdit(r.id)
+  const html = !connected() ? vLogin() : r.v === 'cat' ? vCat(r.id) : r.v === 'catEdit' ? vCatEdit(r.id) : r.v === 'recipe' ? vRecipe(r.id) : r.v === 'edit' ? vEdit(r.id)
     : r.v === 'cook' ? vCook(r.id) : r.v === 'cats' ? vCats() : r.v === 'settings' ? vSettings() : r.v === 'new' ? vNew(r.id) : vHome();
   $('#app').innerHTML = html;
   renderStatus(); autosize();
@@ -908,6 +921,7 @@ document.addEventListener('click', e => {
     case 'logout': if (el.dataset.ask) logout(); else { el.dataset.ask = '1'; el.textContent = 'Wirklich abmelden?'; } break;
     case 'newRecipe': newRecipe(el.dataset.cat); break;
     case 'newNote': { const nid = uid(); commit({ t: 'setRecipe', id: nid, patch: { kind: 'notiz', name: '', cat: ($('#n-cat') || {}).value || '', ingredients: [], steps: [] } }, true); lastEdit = nid; location.hash = '#/rezept/' + nid + '/bearbeiten'; setTimeout(() => { const n = $('#f-name'); if (n) n.focus(); }, 80); break; }
+    case 'orderAbc': { recipesIn(el.dataset.id).forEach(x => { if (x.pos != null) commit({ t: 'setRecipe', id: x.id, patch: { pos: null } }); }); render(); break; }
     case 'toggleKind': { const rec = view.recipes[id]; commit({ t: 'setRecipe', id, patch: { kind: isNote(rec) ? '' : 'notiz' } }); break; }
     case 'photoBig': if (e.target.closest('.pill')) break; bigPhoto = id; render(); break;
     case 'photoClose': bigPhoto = null; render(); break;
@@ -1097,7 +1111,7 @@ document.addEventListener('click', e => { if (wSwallow && e.target.closest && e.
 let catDrag = null;
 document.addEventListener('pointerdown', e => {
   const h = e.target.closest('.draghandle'); if (!h) return;
-  const item = h.closest('.catitem'), list = [...document.querySelectorAll('.catitem')];
+  const item = h.closest('.catitem'), list = [...item.parentElement.querySelectorAll(':scope > .catitem')];
   e.preventDefault(); h.setPointerCapture(e.pointerId);
   catDrag = { item, list, h, y0: e.clientY, idx: list.indexOf(item), to: list.indexOf(item), hgt: item.getBoundingClientRect().height, tops: list.map(x => x.getBoundingClientRect().top), hs: list.map(x => x.getBoundingClientRect().height) };
   item.classList.add('dragging');
@@ -1113,6 +1127,6 @@ document.addEventListener('pointermove', e => {
 function endCatDrag() {
   if (!catDrag) return; const d = catDrag; catDrag = null;
   d.list.forEach(x => { x.style.transform = ''; }); d.item.classList.remove('dragging');
-  if (d.to !== d.idx) { const ids = d.list.map(x => x.dataset.id); ids.splice(d.to, 0, ids.splice(d.idx, 1)[0]); commit({ t: 'orderCats', ids }); }
+  if (d.to !== d.idx) { const ids = d.list.map(x => x.dataset.id); ids.splice(d.to, 0, ids.splice(d.idx, 1)[0]); commit({ t: d.item.parentElement.dataset.order === 'recipes' ? 'orderRecipes' : 'orderCats', ids }); }
 }
 document.addEventListener('pointerup', endCatDrag); document.addEventListener('pointercancel', endCatDrag);
