@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 2;
+const APP_VERSION = 3;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -38,6 +38,7 @@ const I = {
   search: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
   refresh: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   pot: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 11h14v6a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3zM3.5 8.5h17M2.5 13H5M19 13h2.5M10.5 8.5V7h3v1.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  doc: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   camera: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-2.5h6L17 8h3v11H4zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   link: '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   up: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -405,6 +406,7 @@ function route() {
   if (h[0] === 'kategorie' && cat(h[1])) return { v: 'cat', id: h[1] };
   if (h[0] === 'rezept' && view.recipes[h[1]]) return { v: h[2] === 'bearbeiten' ? 'edit' : h[2] === 'kochen' ? 'cook' : 'recipe', id: h[1] };
   if (h[0] === 'kategorien') return { v: 'cats' };
+  if (h[0] === 'neu') return { v: 'new', id: h[1] || '' };
   if (h[0] === 'einstellungen') return { v: 'settings' };
   return { v: 'home' };
 }
@@ -447,7 +449,7 @@ function homeBody() {
 }
 function vHome() {
   return `<div class="screen">
-    <header class="top">${topBar('', '', `${refreshBtn()}<a class="iconbtn" href="#/kategorien" aria-label="Kategorien bearbeiten">${I.pen}</a>`)}
+    <header class="top">${topBar('', '', `${refreshBtn()}<a class="iconbtn" href="#/kategorien" aria-label="Kategorien bearbeiten">${I.pen}</a><a class="iconbtn" href="#/neu" aria-label="Neues Rezept">${I.plus}</a>`)}
       <h1>Rezepte</h1>
       <label class="searchbox">${I.search}<input type="search" data-act="search" placeholder="Rezept oder Zutat suchen" value="${esc(search)}" autocomplete="off" enterkeyhint="search"></label>
     </header>
@@ -458,7 +460,7 @@ function vHome() {
 function vCat(id) {
   const c = cat(id) || { name: 'Ohne Kategorie' }, list = recipesIn(id);
   return `<div class="screen">
-    <header class="top">${topBar('#/', 'Rezepte', `<button class="iconbtn" data-act="newRecipe" data-cat="${esc(id)}" aria-label="Neues Rezept">${I.plus}</button>`)}
+    <header class="top">${topBar('#/', 'Rezepte', `<a class="iconbtn" href="#/neu/${encodeURIComponent(id)}" aria-label="Neues Rezept">${I.plus}</a>`)}
       <h1>${esc(c.name)}</h1></header>
     <main class="content">
       ${list.length ? `<div class="card">${list.map(r => recipeRow(r, recipeSub(r))).join('')}</div>`
@@ -487,6 +489,7 @@ function vRecipe(id) {
       ${steps.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">Zubereitung</span></div>
         <ol class="card steplist">${steps.map((s, i) => `<li><span class="stepn">${i + 1}</span><span class="steptext">${linkify(s)}</span></li>`).join('')}</ol></section>` : ''}
       ${r.notes ? `<section class="group"><div class="grouphead"><span class="grouptitle">Notizen</span></div><div class="card"><div class="para notes">${linkify(r.notes)}</div></div></section>` : ''}
+      ${r.pdf ? `<section class="group"><div class="grouphead"><span class="grouptitle">Original</span></div><div class="card">${photoSrc(r.pdf) ? `<a class="row" href="${esc(photoSrc(r.pdf))}" target="_blank" rel="noopener">${I.doc}<span class="label">Original-PDF öffnen</span><span class="chev">${I.chev}</span></a>` : `<div class="row">${I.doc}<span class="label" style="color:var(--muted)">Original-PDF wird geladen …</span></div>`}</div></section>` : ''}
       ${r.source ? `<section class="group"><div class="grouphead"><span class="grouptitle">Quelle</span></div><div class="card"><a class="row" href="${esc(linkHref(r.source))}" target="_blank" rel="noopener">${I.link}<span class="label">${esc(/^(https?:|www\.)/i.test(r.source) ? linkShort(r.source) : r.source)}</span><span class="chev">${I.chev}</span></a></div></section>` : ''}
       ${!r.ingredients.length && !steps.length ? `<div class="card"><div class="empty">Dieses Rezept ist noch leer. Über den Stift oben trägst du Zutaten und Zubereitung ein.</div></div>` : ''}
       ${r.cooked ? `<p class="hint">Zuletzt gekocht am ${fmtDate(r.cooked)}</p>` : ''}
@@ -501,6 +504,7 @@ function vEdit(id) {
   return `<div class="screen">
     <header class="top">${topBar('', '', `<a class="textbtn strong" href="#/rezept/${encodeURIComponent(id)}">Fertig</a>`)}<h1>Rezept bearbeiten</h1></header>
     <main class="content">
+      ${importHint === id ? `<div class="card importhint"><div class="para">Bitte kurz prüfen: Stehen Zutaten und Schritte an der richtigen Stelle? Du kannst hier alles ändern. Mit „Fertig“ ist das Rezept gespeichert.</div></div>` : ''}
       <div class="card">
         <div class="field"><label for="f-name">Name</label><input id="f-name" data-f="name" value="${esc(r.name)}" placeholder="z. B. Ofenfrikadellen"></div>
         <div class="field"><label for="f-cat">Kategorie</label><select id="f-cat" data-f="cat">${opts}</select></div>
@@ -649,7 +653,7 @@ function render() {
   const r = route(), key = r.v + (r.id || '');
   const sy = key === lastRouteKey ? window.scrollY : 0;
   const html = !connected() ? vLogin() : r.v === 'cat' ? vCat(r.id) : r.v === 'recipe' ? vRecipe(r.id) : r.v === 'edit' ? vEdit(r.id)
-    : r.v === 'cook' ? vCook(r.id) : r.v === 'cats' ? vCats() : r.v === 'settings' ? vSettings() : vHome();
+    : r.v === 'cook' ? vCook(r.id) : r.v === 'cats' ? vCats() : r.v === 'settings' ? vSettings() : r.v === 'new' ? vNew(r.id) : vHome();
   $('#app').innerHTML = html;
   renderStatus(); autosize();
   window.scrollTo(0, sy);
@@ -666,6 +670,148 @@ async function wakeLock(on) {
 }
 
 /* ---------- Aktionen ---------- */
+/* ---------- Neues Rezept und Import ---------- */
+let importBusy = '', importHint = null;
+function vNew(catId) {
+  const opts = view.cats.map(c => `<option value="${esc(c.id)}" ${c.id === catId ? 'selected' : ''}>${esc(c.name)}</option>`).join('') + `<option value="" ${cat(catId) ? '' : 'selected'}>Ohne Kategorie</option>`;
+  const back = cat(catId) ? '#/kategorie/' + encodeURIComponent(catId) : '#/';
+  return `<div class="screen">
+    <header class="top">${topBar(back, cat(catId) ? cat(catId).name : 'Rezepte', '')}<h1>Neues Rezept</h1></header>
+    <main class="content">
+      <div class="card"><div class="field"><label for="n-cat">Kategorie</label><select id="n-cat">${opts}</select></div></div>
+      ${importBusy ? `<div class="card"><div class="empty">${esc(importBusy)}</div></div>` : `
+      <section class="group"><div class="grouphead"><span class="grouptitle">Aus einem PDF</span></div>
+        <div class="card"><div class="field">
+          <label class="primary filebtn">${I.doc} PDF auswählen<input type="file" accept="application/pdf,.pdf" id="n-pdf" hidden></label>
+          <span class="hint" style="padding:0">Die App liest Name, Zutaten und Schritte aus dem PDF. Das PDF selbst wird beim Rezept abgelegt.</span></div></div></section>
+      <section class="group"><div class="grouphead"><span class="grouptitle">Text von einer Webseite</span></div>
+        <div class="card">
+          <div class="field"><textarea id="n-text" rows="7" placeholder="Auf der Webseite das Rezept markieren, kopieren und hier einfügen"></textarea></div>
+          <div class="field"><label for="n-link">Link zur Seite (wenn vorhanden)</label><input id="n-link" type="url" placeholder="https://…" autocapitalize="off" autocomplete="off"></div>
+          <div class="field"><button class="primary" data-act="importText">Rezept erkennen</button></div>
+        </div></section>
+      <section class="group"><div class="card"><div class="field"><button class="secondary" data-act="newEmpty">Leer anfangen und selbst eintippen</button></div></div></section>`}
+    </main>
+  </div>`;
+}
+
+/* Text in Name, Zutaten, Schritte aufteilen */
+const QS_RE = /^(ca\.?\s*|etwa\s*)?([\d½¼¾⅓⅔⅛]|n\.\s?B\.|etwas\s|eine?\s|einige\s|prise\s|msp\.?\s|handvoll\s)/i;
+const VERB_RE = /\b(kochen|einweichen|lassen|trennen|herstellen|mischen|vermischen|verrühren|schneiden|geben|backen|kneten|formen|braten|rühren|zugeben|servieren|hacken|vorheizen|schälen|würzen|abschmecken)\)?[.,!]?$/i;
+const QTYONLY_RE = /^[\d.,\/½¼¾⅓⅔\s–-]+\s*(g|kg|ml|l|cl|EL|TL|Stk\.?|Stück|Pck\.?|Prise|Bund|Dose|Becher)?$/i;
+const JUNK_RE = /^(rezept drucken|drucken|pinnen|merken|teilen|speichern|bewerten|bewertung|\d+([.,]\d)? ?(von 5|sterne)|\d+ (bewertungen|kommentare)|kommentar|kommentare|werbung|anzeige|zum rezept( springen)?|jump to recipe|print|share|portionen anpassen|einkaufsliste|auf die einkaufsliste|newsletter|weiterlesen|foto:|bild:|©|daumen hoch|\d+ ?% hilfreich|rezept für)/i;
+const TIME_RE = /^(vorbereitungszeit|zubereitungszeit|arbeitszeit|kochzeit|backzeit|ruhezeit|gesamtzeit|wartezeit|schwierigkeit|schwierigkeitsgrad|kalorien|nährwerte|brennwert)\b/i;
+function parseRecipeText(text, title) {
+  let lines = String(text || '').replace(/\r/g, '').replace(/\t+/g, ' ').replace(/[ ​]/g, ' ').split('\n').map(l => l.replace(/\s{2,}/g, ' ').trim());
+  let name = (title || '').trim(), serves = 0, ing = [], steps = [], notes = [], src = [], mode = 'pre', pendHead = '';
+  const pushStep = l => { if (pendHead) { l = pendHead + ' ' + l; pendHead = ''; } const prev = steps[steps.length - 1]; if (prev && /[a-zäöü,]$/.test(prev) && /^[a-zäöü]/.test(l)) steps[steps.length - 1] = prev + ' ' + l; else steps.push(l); };
+  for (let i = 0; i < lines.length; i++) {
+    let l = lines[i].replace(/^[•○▪·▢☐□◻✓✔\-–*]\s*/, '').replace(/^(schritt\s*)?\d{1,2}[.)]\s*(?=\D)/i, '').trim();
+    if (!l) continue;
+    const urls = l.match(/https?:\/\/\S+/g); if (urls) { urls.forEach(u => src.includes(u) || src.push(u)); l = l.replace(/https?:\/\/\S+/g, '').trim(); if (!l) continue; }
+    if (JUNK_RE.test(l) || /^\d{1,2}:\d{2}( ?uhr)?$/i.test(l) || /^\d{1,2}\.\d{1,2}\.\d{2,4}$/.test(l)) continue;
+    if (!name) { if (/^zutaten\b/i.test(l)) { const ms = l.match(/(\d+)\s*(Personen|Portionen)/i); if (ms) serves = +ms[1]; mode = 'ing'; continue; } name = l.replace(/\s+[|–-]\s+.*$/, ''); continue; }
+    if (l.toLowerCase() === name.toLowerCase()) continue;
+    const m = l.match(/(?:für|ergibt|ca\.?)?\s*(\d+)(?:\s*[-–]\s*\d+)?\s*(Personen|Portionen|Pers\.|Stück)\b/i) || l.match(/^(?:portionen|personen)\s*:?\s*(\d+)$/i);
+    if (/^zutaten\b/i.test(l)) { if (m && !serves) serves = +m[1]; mode = 'ing'; continue; }
+    if (/^(zubereitung|anleitung|anleitungen|so wird'?s gemacht|so geht'?s|arbeitsschritte)\b/i.test(l) && l.length < 60) { mode = 'step'; continue; }
+    if (m && l.length < 40 && !serves) { serves = +m[1]; continue; }
+    if (TIME_RE.test(l)) { const nx = lines[i + 1] || ''; if (l.length < 30 && nx && nx.length < 25 && !/:$/.test(nx)) { notes.push(l.replace(/:?$/, ':') + ' ' + nx); i++; } else notes.push(l); continue; }
+    if (/^(tipp|hinweis|info)\b/i.test(l) && mode === 'step') { notes.push(l); continue; }
+    const short = l.length <= 50 && !/[.!,]$/.test(l) && l.split(/\s+/).length <= 8 && !VERB_RE.test(l);
+    const longIng = mode !== 'step' && QS_RE.test(l) && l.length <= 90 && !/[.!,]$/.test(l) && !VERB_RE.test(l);
+    const head = /:$/.test(l) && l.length <= 45;
+    if (mode === 'step' && head) { pendHead = pendHead ? pendHead + ' ' + l : l; continue; }
+    if (mode === 'pre' && (short || longIng) && !head) mode = 'ing';
+    if (head) { ing.push(l); mode = 'ing'; continue; }
+    if (mode === 'step' && short && QS_RE.test(l)) {
+      const prev = steps[steps.length - 1];
+      if (prev && prev.length <= 40 && !/[.,!:]$/.test(prev) && !QS_RE.test(prev)) { steps.pop(); ing.push(prev + ':'); }
+      else if (pendHead) { ing.push(pendHead); pendHead = ''; }
+      mode = 'ing';
+    }
+    if (mode === 'ing' && (short || longIng)) {
+      const last = ing[ing.length - 1];
+      if (last && QTYONLY_RE.test(last) && !QTYONLY_RE.test(l)) ing[ing.length - 1] = last + ' ' + l; else ing.push(l);
+      continue;
+    }
+    if (mode === 'pre') { notes.push(l); continue; }
+    mode = 'step'; pushStep(l);
+  }
+  if (pendHead) steps.push(pendHead);
+  while (ing.length && /:$/.test(ing[ing.length - 1])) ing.pop();
+  return { name: name.slice(0, 120), serves, ingredients: ing, steps, notes: notes.join('\n'), links: src };
+}
+
+/* PDF lesen (pdf.js liegt im Ordner lib) */
+let pdfjsLib = null;
+async function loadPdfJs() {
+  if (pdfjsLib) return pdfjsLib;
+  pdfjsLib = await import('./lib/pdf.min.mjs');
+  pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('lib/pdf.worker.min.mjs', location.href).href;
+  return pdfjsLib;
+}
+async function readPdf(file) {
+  const lib = await loadPdfJs();
+  const pdf = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+  const out = [], links = []; let title = '';
+  try { const meta = await pdf.getMetadata(); title = (meta && meta.info && meta.info.Title) || ''; } catch (e) {}
+  for (let n = 1; n <= Math.min(pdf.numPages, 12); n++) {
+    const page = await pdf.getPage(n), tc = await page.getTextContent(), rows = [];
+    for (const it of tc.items) {
+      if (!it.str || !it.str.trim()) continue;
+      const y = it.transform[5], x = it.transform[4];
+      let row = rows.find(r => Math.abs(r.y - y) < Math.max(2, (it.height || 10) * 0.4));
+      if (!row) rows.push(row = { y, parts: [] });
+      row.parts.push({ x, s: it.str });
+    }
+    rows.sort((a, b) => b.y - a.y);
+    let lastY = null;
+    for (const r of rows) {
+      if (lastY !== null && lastY - r.y > 22) out.push('');
+      out.push(r.parts.sort((a, b) => a.x - b.x).map(p => p.s).join(' ').replace(/\s{2,}/g, ' ').trim());
+      lastY = r.y;
+    }
+    out.push('');
+    try { (await page.getAnnotations()).forEach(a => { if (a.url && !links.includes(a.url)) links.push(a.url); }); } catch (e) {}
+  }
+  let cover = null;
+  const text = out.join('\n');
+  if (text.replace(/\s/g, '').length < 80) {
+    const page = await pdf.getPage(1), vp0 = page.getViewport({ scale: 1 }), scale = Math.min(2, 1400 / Math.max(vp0.width, vp0.height));
+    const vp = page.getViewport({ scale }), cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height;
+    await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+    cover = await new Promise(res => cv.toBlob(res, 'image/jpeg', 0.85));
+  }
+  return { text, links, title, cover };
+}
+const safeName = s => String(s || 'Rezept').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Rezept';
+const clean1 = t => (t || '').replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').trim();
+
+async function importRecipe({ text, file, link, catId }) {
+  const id = uid();
+  let parsed, cover = null, pdfLinks = [];
+  if (file) {
+    importBusy = 'PDF wird gelesen …'; render();
+    try { const r = await readPdf(file); parsed = parseRecipeText(r.text, ''); cover = r.cover; pdfLinks = r.links;
+      if (!parsed.name || parsed.name.length < 3) parsed.name = clean1(r.title) || clean1(file.name);
+    } catch (e) { parsed = { name: clean1(file.name), serves: 0, ingredients: [], steps: [], notes: '', links: [] }; cover = null; toast('Text im PDF nicht lesbar – das PDF wird trotzdem abgelegt'); }
+  } else parsed = parseRecipeText(text, '');
+  const links = [...(link ? [link.trim()] : []), ...parsed.links, ...pdfLinks].filter((x, i, a) => x && a.indexOf(x) === i);
+  const empty = !parsed.ingredients.length && !parsed.steps.length;
+  const notes = [parsed.notes, ...links.slice(1).map(l => 'Link: ' + l), empty ? 'Noch ergänzen: Die App konnte keine Zutaten und Schritte erkennen' + (file ? ' (siehe Original-PDF).' : '.') : ''].filter(Boolean).join('\n');
+  commit({ t: 'setRecipe', id, patch: { name: parsed.name || 'Neues Rezept', cat: catId || '', serves: parsed.serves || null, ingredients: parsed.ingredients, steps: parsed.steps, notes, source: links[0] || '' } }, true);
+  importHint = id; importBusy = '';
+  location.hash = '#/rezept/' + encodeURIComponent(id) + '/bearbeiten';
+  if (file) {
+    try {
+      const meta = await dbxPutFile(`${PHOTO_DIR}/${id}/${safeName(parsed.name)}.pdf`, new Blob([await file.arrayBuffer()], { type: 'application/pdf' }));
+      commit({ t: 'setRecipe', id, patch: { pdf: meta.path_display || meta.path_lower } }, true);
+      if (cover) await setPhoto(id, cover); else render();
+    } catch (e) { toast('PDF konnte nicht gespeichert werden: ' + (e.message || '')); }
+  }
+}
+
 function newRecipe(catId) {
   const id = uid();
   commit({ t: 'setRecipe', id, patch: { name: '', cat: catId || '', serves: 4, ingredients: [], steps: [] } }, true);
@@ -682,13 +828,19 @@ document.addEventListener('click', e => {
     case 'refresh': e.preventDefault(); sync(true); checkUpdate(); break;
     case 'logout': if (el.dataset.ask) logout(); else { el.dataset.ask = '1'; el.textContent = 'Wirklich abmelden?'; } break;
     case 'newRecipe': newRecipe(el.dataset.cat); break;
+    case 'newEmpty': newRecipe(($('#n-cat') || {}).value || ''); break;
+    case 'importText': {
+      const text = ($('#n-text') || {}).value || '', link = ($('#n-link') || {}).value || '';
+      if (!text.trim() && !link.trim()) { toast('Bitte zuerst den Rezepttext einfügen'); break; }
+      importRecipe({ text, link, catId: ($('#n-cat') || {}).value || '' }); break;
+    }
     case 'serves': { const rec = view.recipes[id]; servings[id] = Math.max(1, Math.min(99, (servings[id] || rec.serves) + +el.dataset.d)); if (servings[id] === rec.serves) delete servings[id]; render(); break; }
     case 'servesReset': delete servings[id]; render(); break;
     case 'delRecipe': {
       if (delAsk !== id) { delAsk = id; render(); break; }
       const rec = view.recipes[id], back = '#/kategorie/' + encodeURIComponent(rec.cat || '');
       delAsk = null; commit({ t: 'delRecipe', id }, true);
-      if (rec.photo) dbxApi('files/delete_v2', { path: rec.photo }).catch(() => {});
+      if (rec.photo || rec.pdf) dbxApi('files/delete_v2', { path: `${PHOTO_DIR}/${id}` }).catch(() => {});
       location.hash = back; toast('Rezept gelöscht'); break;
     }
     case 'photoDel': { const old = view.recipes[id].photo; commit({ t: 'setRecipe', id, patch: { photo: '' } }); if (old) dbxApi('files/delete_v2', { path: old }).catch(() => {}); break; }
@@ -755,6 +907,7 @@ document.addEventListener('change', async e => {
     setTimeout(() => { const n = $('[data-act="catAdd"]'); if (n) n.focus(); }, 30);
     return;
   }
+  if (t.id === 'n-pdf' && t.files && t.files[0]) { importRecipe({ file: t.files[0], catId: ($('#n-cat') || {}).value || '' }); return; }
   if (t.id === 'importfile' && t.files && t.files[0]) {
     try {
       const doc = JSON.parse(await t.files[0].text());
@@ -797,7 +950,7 @@ async function boot() {
 }
 let lastEdit = null;
 window.addEventListener('hashchange', () => {
-  delAsk = null; catDel = null; catPick = null; if (route().v !== 'home') search = '';
+  delAsk = null; catDel = null; catPick = null; if (route().v !== 'edit') importHint = null; if (route().v !== 'new') importBusy = ''; if (route().v !== 'home') search = '';
   const r = route();
   if (lastEdit && !(r.v === 'edit' && r.id === lastEdit)) { // neues Rezept ohne Inhalt wieder verwerfen
     const x = view.recipes[lastEdit];

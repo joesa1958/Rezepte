@@ -28,11 +28,14 @@ Ohne Dropbox-Verbindung zeigt die Seite nur „Verbindung zur Dropbox herstellen
 
 ## Datenformat (für Claude)
 
-`rezepte.json`: `{ "v": 1, "cats": [{ "id", "name", "color" }], "recipes": { "<id>": { "id", "name", "cat", "serves", "photo", "ingredients": ["300 g Rindfleisch", "Für die Soße:", …], "steps": ["…", "…"], "notes", "source", "created", "updated", "cooked" } } }`
+`rezepte.json`: `{ "v": 1, "cats": [{ "id", "name", "color", "icon" }], "recipes": { "<id>": { "id", "name", "cat", "serves", "photo", "pdf", "ingredients": ["300 g Rindfleisch", "Für die Soße:", …], "steps": ["…", "…"], "notes", "source", "created", "updated", "cooked" } } }`
 
 - `color`: grau, gruen, petrol, blau, violett, rosa, rot, orange, gelb
 - Zutaten: eine pro Eintrag, Menge vorne; ein Eintrag mit Doppelpunkt am Ende ist eine Zwischenüberschrift
 - `photo`: Pfad im App-Ordner, z. B. `/rezepte/<id>/foto-xyz.jpg`
+- `pdf`: Original-PDF eines importierten Rezepts, z. B. `/rezepte/<id>/Name.pdf`
+- `icon` (Kategorie): Name eines Symbols aus `KAT_SYMBOLE` in app.js; fehlt es, gilt das Standard-Symbol
+- Import (Neues Rezept › PDF oder Text): `parseRecipeText` und `readPdf` in app.js; pdf.js liegt in `lib/`
 - Nur zurückschreiben, wenn die Datei seit dem Lesen unverändert ist.
 
 ## Sicherung

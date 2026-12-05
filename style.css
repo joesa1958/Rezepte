@@ -520,3 +520,6 @@ textarea.tnotesview:focus { background: var(--bg); border-radius: 8px; box-shado
 .w0.step .wtext { font-size: 21px; line-height: 1.4; font-weight: 500; letter-spacing: 0; white-space: pre-line; max-height: 42vh; overflow-y: auto; }
 .w0.isdone .wtext, .w0.isdone .wqty { text-decoration: line-through; color: var(--faint); }
 .done-btn.undo { background: var(--card); color: var(--accent); border: 1.5px solid var(--accent); }
+.importhint { background: #E1ECFB; border-color: #C5D9F5; }
+.importhint .para { color: #134E99; }
+.primary.filebtn { color: #fff; cursor: pointer; }
