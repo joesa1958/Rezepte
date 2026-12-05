@@ -1,0 +1,42 @@
+# Rezepte
+
+Unsere Rezepte fürs iPhone – gebaut nach dem Vorbild der Reisen-App [Unterwegs](https://github.com/joesa1958/Urlaubspackliste).
+
+- Startseite mit Suche (Name oder Zutat), „Zuletzt gekocht“ und den Kategorien als Kacheln
+- Rezept mit Foto, Personen umrechnen, Zutaten, Zubereitung, Notizen und Quelle
+- **Jetzt kochen:** Zutaten und Zubereitungsschritte in der Walze abhaken wie die Packliste; der Bildschirm bleibt dabei an
+- Rezepte anlegen und bearbeiten direkt in der App (Zutaten eine pro Zeile, Schritte durch Leerzeile getrennt)
+- Kategorien umbenennen, umfärben, sortieren, anlegen und (leer) löschen
+
+## Wo liegt was?
+
+| Was | Wo |
+|---|---|
+| Programm | dieses Repo – öffentlich, **enthält keine persönlichen Daten** |
+| Webseite | https://joesa1958.github.io/Rezepte/ (GitHub Pages, Branch `main`, Ordner `/`) |
+| Rezepte | Dropbox: `Apps/Wohnmobil-Checkliste/rezepte.json` |
+| Fotos | Dropbox: `Apps/Wohnmobil-Checkliste/rezepte/<Rezept-ID>/` |
+| Dropbox-Zugang | App **Wohnmobil-Checkliste** (gemeinsam mit den Reise-Apps); Redirect URI `https://joesa1958.github.io/Rezepte/` |
+| Fortschritt beim Kochen | nur lokal auf dem jeweiligen iPhone |
+
+Ohne Dropbox-Verbindung zeigt die Seite nur „Verbindung zur Dropbox herstellen“.
+
+## Einrichten auf dem iPhone
+
+1. In Safari https://joesa1958.github.io/Rezepte/ öffnen, Teilen → **Zum Home-Bildschirm**.
+2. Über das neue Symbol öffnen, **Verbindung zur Dropbox herstellen**, mit dem gemeinsamen Konto anmelden, Code einfügen.
+
+## Datenformat (für Claude)
+
+`rezepte.json`: `{ "v": 1, "cats": [{ "id", "name", "color" }], "recipes": { "<id>": { "id", "name", "cat", "serves", "photo", "ingredients": ["300 g Rindfleisch", "Für die Soße:", …], "steps": ["…", "…"], "notes", "source", "created", "updated", "cooked" } } }`
+
+- `color`: grau, gruen, petrol, blau, violett, rosa, rot, orange, gelb
+- Zutaten: eine pro Eintrag, Menge vorne; ein Eintrag mit Doppelpunkt am Ende ist eine Zwischenüberschrift
+- `photo`: Pfad im App-Ordner, z. B. `/rezepte/<id>/foto-xyz.jpg`
+- Nur zurückschreiben, wenn die Datei seit dem Lesen unverändert ist.
+
+## Sicherung
+
+Dropbox hebt frühere Versionen von `rezepte.json` auf. In der App: Einstellungen → Exportieren.
+
+Neue Version: `APP_VERSION` in `app.js`, `version.json` und die `?v=`-Angaben in `index.html` erhöhen.

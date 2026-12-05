@@ -1,0 +1,821 @@
+/* Rezepte – Daten in Dropbox (App-Ordner der Wohnmobil-Checkliste), Seite auf GitHub Pages.
+   Aufbau wie die Reisen-App „Unterwegs“ (Repo Urlaubspackliste). */
+'use strict';
+
+const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
+const DATA_PATH = '/rezepte.json';
+const PHOTO_DIR = '/rezepte';
+const LS = 'rezepte.';
+const APP_VERSION = 1;
+
+/* ---------- Hilfen ---------- */
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const clone = o => JSON.parse(JSON.stringify(o));
+function lsGet(k, d) { try { const v = localStorage.getItem(LS + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }
+function lsSet(k, v) { try { localStorage.setItem(LS + k, JSON.stringify(v)); } catch (e) {} }
+function lsDel(k) { try { localStorage.removeItem(LS + k); } catch (e) {} }
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2600);
+}
+const MONTHS = ['Jan.', 'Feb.', 'März', 'Apr.', 'Mai', 'Juni', 'Juli', 'Aug.', 'Sep.', 'Okt.', 'Nov.', 'Dez.'];
+const fmtDate = iso => { const d = new Date(iso); return `${d.getDate()}. ${MONTHS[d.getMonth()]} ${d.getFullYear()}`; };
+const fmtTime = ts => new Date(ts).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+const URL_RE = /\b((?:https?:\/\/|www\.)[^\s<>"']+[^\s<>"'.,;:!?)\]])/gi;
+const linkHref = u => /^https?:/i.test(u) ? u : 'https://' + u;
+const linkShort = u => u.replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/[/?#].*$/, '');
+const linkify = t => esc(t).replace(URL_RE, m => { const raw = m.replace(/&amp;/g, '&'); return `<a href="${esc(linkHref(raw))}" target="_blank" rel="noopener">${esc(linkShort(raw))}</a>`; });
+const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ß/g, 'ss');
+
+/* ---------- Symbole ---------- */
+const I = {
+  back: '<svg width="12" height="20" viewBox="0 0 12 20" aria-hidden="true"><path d="M10 2 2 10l8 8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  chev: '<svg width="8" height="14" viewBox="0 0 8 14" aria-hidden="true"><path d="M1.5 1.5 6.5 7l-5 5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  pen: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  plus: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
+  search: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+  refresh: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  pot: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 11h14v6a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3zM3.5 8.5h17M2.5 13H5M19 13h2.5M10.5 8.5V7h3v1.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  camera: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-2.5h6L17 8h3v11H4zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  link: '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  up: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  down: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  arrow: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  tick: (s = 22, c = '#fff', w = 2) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+};
+
+/* Farben wie in der Reisen-App: [heller Hintergrund, Farbe, dunkel] */
+const FARBEN = {
+  grau: ['#ECEBE7', '#6B6A65', '#45443F'], gruen: ['#E4F2D8', '#3F8A1F', '#2B6413'], petrol: ['#DBF2EF', '#0E8C82', '#086159'],
+  blau: ['#E1ECFB', '#1F6FD1', '#134E99'], violett: ['#ECE8FD', '#6B52D6', '#4A35A8'], rosa: ['#FCE5EE', '#D23F7E', '#9C2A5C'],
+  rot: ['#FCE4E1', '#D63A2F', '#9E2419'], orange: ['#FDEBDB', '#E07415', '#A65208'], gelb: ['#FBF1CF', '#C29200', '#8A6700']
+};
+const FARB_NAMEN = Object.keys(FARBEN);
+const DEFAULT_CATS = [
+  ['essentials', 'Essentials', 'gruen'], ['grundlagen', 'Grundlagen', 'rot'], ['hauptgerichte', 'Hauptgerichte', 'blau'],
+  ['ohne-fleisch', 'Gerichte ohne Fleisch', 'gruen'], ['beilagen', 'Beilagen Gemüse', 'petrol'], ['backen', 'Backen', 'gelb'],
+  ['brotbacken', 'Grundlagen Brotbacken', 'grau'], ['brot', 'Brot', 'orange'], ['einkochen', 'Einkochen', 'violett'],
+  ['nudeln', 'Nudeln', 'petrol'], ['nachtisch', 'Nachtisch', 'rosa']
+].map(([id, name, color]) => ({ id, name, color }));
+const EXAMPLE = {
+  id: 'beispiel-bolognese', name: 'Ragù alla Bolognese', cat: 'hauptgerichte', serves: 4,
+  ingredients: ['300 g gehacktes Rindfleisch', '200 g gehacktes Schweinefleisch', '100 g Pancetta (Speck)', '500 ml Vollmilch', '1 weiße Zwiebel', '1 Selleriestange', '2 gelbe Karotten', '30 g Tomatenmark', '2 EL neutrales Öl', 'grobes Meersalz', 'gemahlener schwarzer Pfeffer', 'warmes Wasser'],
+  steps: ['Das Öl mit einer Prise Salz in einem ausreichend großen Topf erhitzen.\nDie Pancetta kleinschneiden und glasig andünsten, bis das Fett schön ausgelassen ist.',
+    'Zwiebeln, Sellerie und Karotten möglichst klein schneiden.\nZunächst die Zwiebeln und den Sellerie zur Pancetta zugeben und mitdünsten, nach einigen Minuten die Karotten zugeben.',
+    'Das Schweinefleisch anbraten.', 'Das Rindfleisch zugeben und anbraten.\nAm besten mit einem Holzlöffel verrühren.',
+    'Tomatenmark, Wasser und etwa die Hälfte der Milch zugeben.\nBei sehr kleiner Flamme mindestens zwei Stunden köcheln lassen.\nGelegentlich umrühren und etwas Milch zugeben.',
+    'Wenn sich das Öl oberhalb der Soße absetzt, ist diese fertig.\nEs sollten aber schon mindestens zwei Stunden, besser drei ins Land gegangen sein.'],
+  notes: 'Beispiel aus OneNote (Dezember 2015).', source: '', photo: ''
+};
+
+/* ---------- Daten ---------- */
+function ensureDoc(doc) {
+  doc = doc && typeof doc === 'object' ? doc : {};
+  doc.v = 1;
+  if (!doc.recipes || typeof doc.recipes !== 'object') doc.recipes = {};
+  if (!Array.isArray(doc.cats)) { // neue Datei: Kategorien aus OneNote und ein Beispiel
+    doc.cats = clone(DEFAULT_CATS);
+    if (!Object.keys(doc.recipes).length) doc.recipes[EXAMPLE.id] = { ...clone(EXAMPLE), created: new Date().toISOString() };
+  }
+  Object.values(doc.recipes).forEach(r => {
+    if (!Array.isArray(r.ingredients)) r.ingredients = [];
+    if (!Array.isArray(r.steps)) r.steps = [];
+  });
+  return doc;
+}
+const emptyDoc = () => ensureDoc({});
+const cat = id => view.cats.find(c => c.id === id);
+const catColor = id => FARBEN[(cat(id) || {}).color] || FARBEN.grau;
+const recipesIn = cid => Object.values(view.recipes).filter(r => (cat(r.cat) ? r.cat : '') === cid).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+
+function applyOp(doc, op) {
+  switch (op.t) {
+    case 'setRecipe': { const r = doc.recipes[op.id] || (doc.recipes[op.id] = { id: op.id, name: '', cat: '', ingredients: [], steps: [], created: op.at }); Object.assign(r, op.patch, { updated: op.at }); break; }
+    case 'delRecipe': delete doc.recipes[op.id]; break;
+    case 'cooked': { const r = doc.recipes[op.id]; if (r) r.cooked = op.at; break; }
+    case 'addCat': if (!doc.cats.some(c => c.id === op.id)) doc.cats.push({ id: op.id, name: op.name, color: op.color }); break;
+    case 'setCat': { const c = doc.cats.find(x => x.id === op.id); if (c) Object.assign(c, op.patch); break; }
+    case 'delCat': doc.cats = doc.cats.filter(c => c.id !== op.id); break;
+    case 'moveCat': {
+      const i = doc.cats.findIndex(c => c.id === op.id), j = i + op.dir;
+      if (i < 0 || j < 0 || j >= doc.cats.length) break;
+      const [c] = doc.cats.splice(i, 1); doc.cats.splice(j, 0, c); break;
+    }
+    case 'replaceAll': { const d = ensureDoc(clone(op.doc)); Object.keys(doc).forEach(k => delete doc[k]); Object.assign(doc, d); break; }
+  }
+}
+
+const store = {
+  base: ensureDoc(lsGet('base', null) || emptyDoc()),
+  rev: lsGet('rev', null),
+  pending: lsGet('pending', []),
+  lastSync: lsGet('lastSync', 0),
+  status: 'idle', error: ''
+};
+let view = computeView();
+function computeView() { const d = ensureDoc(clone(store.base)); store.pending.forEach(op => applyOp(d, op)); return d; }
+function persist() { lsSet('base', store.base); lsSet('rev', store.rev); lsSet('pending', store.pending); lsSet('lastSync', store.lastSync); }
+function commit(op, noRender) {
+  op.at = op.at || new Date().toISOString();
+  store.pending.push(op); persist(); view = computeView(); if (!noRender) render(); scheduleSync();
+}
+
+/* ---------- Dropbox ---------- */
+const auth = { refresh: lsGet('refresh', null), access: null, exp: 0 };
+const connected = () => !!auth.refresh;
+const redirectUri = () => location.origin + location.pathname;
+const isStandalone = () => window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+function b64url(buf) { return btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+async function pkce() {
+  const verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
+  const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+  return { verifier, challenge };
+}
+// PKCE vorab erzeugen; der Anmelde-Knopf ist ein echter Link, weil iOS (Home-Bildschirm) per Script geöffnete Fenster blockiert
+let prepared = null;
+function preparePkce() {
+  prepared = null;
+  pkce().then(x => { prepared = x; if (route().v === 'settings' || !connected()) render(); }).catch(err => toast('Anmeldung nicht möglich: ' + err.message));
+}
+preparePkce();
+function loginHref(withRedirect) {
+  if (!prepared) return '';
+  const p = new URLSearchParams({ client_id: DROPBOX_APP_KEY, response_type: 'code', code_challenge: prepared.challenge, code_challenge_method: 'S256', token_access_type: 'offline' });
+  if (withRedirect) p.set('redirect_uri', redirectUri());
+  return 'https://www.dropbox.com/oauth2/authorize?' + p;
+}
+function rememberLogin(withRedirect) {
+  if (!prepared) return false;
+  lsSet('verifier', prepared.verifier); lsSet('withRedirect', withRedirect);
+  return true;
+}
+async function tokenRequest(params) {
+  const r = await fetch('https://api.dropboxapi.com/oauth2/token', { method: 'POST', body: new URLSearchParams({ client_id: DROPBOX_APP_KEY, ...params }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(j.error_description || j.error || ('HTTP ' + r.status)); e.code = j.error; throw e; }
+  return j;
+}
+async function finishLogin(code) {
+  const verifier = lsGet('verifier', null);
+  if (!verifier) throw new Error('Anmeldung bitte neu starten.');
+  const params = { grant_type: 'authorization_code', code: code.trim(), code_verifier: verifier };
+  if (lsGet('withRedirect', false)) params.redirect_uri = redirectUri();
+  const j = await tokenRequest(params);
+  auth.refresh = j.refresh_token; auth.access = j.access_token; auth.exp = Date.now() + (j.expires_in - 60) * 1000;
+  lsSet('refresh', auth.refresh); lsDel('verifier'); lsDel('withRedirect');
+}
+function logout() {
+  auth.refresh = null; auth.access = null; lsDel('refresh'); store.status = 'off';
+  ['base', 'rev', 'pending', 'lastSync', 'runs'].forEach(lsDel); // nichts von euren Rezepten auf dem Gerät zurücklassen
+  store.base = emptyDoc(); store.rev = null; store.pending = []; Object.keys(runs).forEach(k => delete runs[k]);
+  view = computeView(); render();
+}
+async function accessToken() {
+  if (auth.access && Date.now() < auth.exp) return auth.access;
+  try {
+    const j = await tokenRequest({ grant_type: 'refresh_token', refresh_token: auth.refresh });
+    auth.access = j.access_token; auth.exp = Date.now() + (j.expires_in - 60) * 1000; return auth.access;
+  } catch (e) {
+    if (e.code === 'invalid_grant') { logout(); throw new Error('Dropbox-Anmeldung abgelaufen – bitte neu verbinden.'); }
+    throw e;
+  }
+}
+const dbxArg = o => JSON.stringify(o).replace(/[\u007f-￿]/g, c => '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4));
+async function dbxDownload(path = DATA_PATH) {
+  const r = await fetch('https://content.dropboxapi.com/2/files/download', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + await accessToken(), 'Dropbox-API-Arg': dbxArg({ path }) }
+  });
+  if (r.status === 409) { const t = await r.text(); if (t.includes('not_found')) return null; throw new Error('Dropbox: ' + t.slice(0, 120)); }
+  if (!r.ok) throw new Error('Dropbox HTTP ' + r.status);
+  const metaHdr = r.headers.get('Dropbox-API-Result');
+  const data = await r.json();
+  let rev = metaHdr ? JSON.parse(metaHdr).rev : null;
+  if (!rev) { const m = await dbxApi('files/get_metadata', { path }).catch(() => null); if (m) rev = m.rev; }
+  return { data, rev };
+}
+async function dbxApi(ep, body) {
+  const r = await fetch('https://api.dropboxapi.com/2/' + ep, { method: 'POST', headers: { Authorization: 'Bearer ' + await accessToken(), 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error('Dropbox (' + r.status + ')'); return r.json();
+}
+async function dbxPutFile(path, blob) {
+  const r = await fetch('https://content.dropboxapi.com/2/files/upload', { method: 'POST',
+    headers: { Authorization: 'Bearer ' + await accessToken(), 'Content-Type': 'application/octet-stream', 'Dropbox-API-Arg': dbxArg({ path, mode: 'add', autorename: true, mute: true }) }, body: blob });
+  if (!r.ok) throw new Error('Hochladen fehlgeschlagen (' + r.status + ')'); return r.json();
+}
+async function dbxUpload(doc, rev) {
+  const mode = rev ? { '.tag': 'update', update: rev } : { '.tag': 'add' };
+  const r = await fetch('https://content.dropboxapi.com/2/files/upload', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + await accessToken(), 'Content-Type': 'application/octet-stream',
+      'Dropbox-API-Arg': dbxArg({ path: DATA_PATH, mode, autorename: false, mute: true, strict_conflict: true }) },
+    body: new Blob([JSON.stringify(doc, null, 1)], { type: 'application/octet-stream' })
+  });
+  if (r.status === 409) return { conflict: true };
+  if (!r.ok) throw new Error('Dropbox HTTP ' + r.status);
+  const j = await r.json(); return { rev: j.rev };
+}
+
+let syncTimer = null, syncing = null, syncAgain = false;
+function scheduleSync() { if (!connected()) return; clearTimeout(syncTimer); syncTimer = setTimeout(() => sync(), 900); }
+async function sync(manual) {
+  if (!connected()) { if (manual) { toast('Noch nicht mit Dropbox verbunden'); location.hash = '#/einstellungen'; } return; }
+  if (syncing) { syncAgain = true; return syncing; }
+  store.status = 'busy'; renderStatus();
+  syncing = (async () => {
+    try {
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const sent = store.pending.length;
+        if (!sent) {
+          const remote = await dbxDownload();
+          if (remote) { if (remote.rev !== store.rev) { store.base = ensureDoc(remote.data); store.rev = remote.rev; } }
+          else { const up = await dbxUpload(computeView(), null); if (up.conflict) continue; store.base = computeView(); store.rev = up.rev; }
+          break;
+        }
+        const up = await dbxUpload(computeView(), store.rev);
+        if (up.conflict) { // jemand anderes hat gespeichert: neu laden, eigene Änderungen darauf anwenden
+          const remote = await dbxDownload();
+          if (remote) { store.base = ensureDoc(remote.data); store.rev = remote.rev; } else store.rev = null;
+          continue;
+        }
+        store.base = clone(store.base); store.pending.slice(0, sent).forEach(op => applyOp(store.base, op));
+        store.pending = store.pending.slice(sent); store.rev = up.rev;
+        if (!store.pending.length) break;
+      }
+      store.lastSync = Date.now(); store.status = 'ok'; store.error = '';
+    } catch (e) {
+      store.status = navigator.onLine === false ? 'offline' : 'err';
+      store.error = e.message || String(e);
+      if (manual) toast(store.status === 'offline' ? 'Offline – Änderungen bleiben gespeichert' : store.error);
+    } finally {
+      persist(); view = computeView(); syncing = null;
+      if (!typing()) render(); else renderStatus();
+      if (syncAgain) { syncAgain = false; scheduleSync(); }
+    }
+  })();
+  return syncing;
+}
+const typing = () => !!document.querySelector('input:focus,textarea:focus,select:focus');
+function statusInfo() {
+  if (!connected()) return { cls: '', text: 'Nicht mit Dropbox verbunden – hier einrichten' };
+  if (store.status === 'busy') return { cls: 'busy', text: 'Wird abgeglichen …' };
+  if (store.status === 'offline') return { cls: 'busy', text: 'Offline – Änderungen werden später gespeichert' };
+  if (store.status === 'err') return { cls: 'err', text: 'Abgleich fehlgeschlagen – erneut versuchen' };
+  if (store.pending.length) return { cls: 'busy', text: 'Änderungen noch nicht gespeichert' };
+  return { cls: 'ok', text: 'Dropbox synchron' + (store.lastSync ? ' · ' + fmtTime(store.lastSync) : '') };
+}
+function renderStatus() {
+  document.querySelectorAll('[data-status]').forEach(el => { const s = statusInfo(); el.innerHTML = `<span class="dot ${s.cls}"></span>${esc(s.text)}`; });
+  document.querySelectorAll('[data-act="refresh"]').forEach(b => b.classList.toggle('spin', store.status === 'busy'));
+}
+
+/* ---------- Fotos: liegen in der Dropbox, angezeigt über kurzlebige Links ---------- */
+const photoMem = new Map(), photoBusy = new Set();
+function photoSrc(path) {
+  if (!path) return '';
+  const m = photoMem.get(path); if (m && m.exp > Date.now()) return m.url;
+  if (!photoBusy.has(path) && connected()) {
+    photoBusy.add(path);
+    dbxApi('files/get_temporary_link', { path })
+      .then(j => { photoMem.set(path, { url: j.link, exp: Date.now() + 3.5 * 3600e3 }); photoBusy.delete(path); if (!typing()) render(); })
+      .catch(() => { setTimeout(() => photoBusy.delete(path), 60000); });
+  }
+  return '';
+}
+async function shrinkImage(file, max = 1400) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return await new Promise(res => c.toBlob(res, 'image/jpeg', 0.82));
+  } finally { URL.revokeObjectURL(url); }
+}
+async function setPhoto(id, file0) {
+  toast('Foto wird geladen …');
+  let file; try { file = new Blob([await file0.arrayBuffer()], { type: file0.type || 'image/jpeg' }); }
+  catch (e) { toast('Foto konnte nicht gelesen werden – bitte noch einmal versuchen'); return; }
+  let blob; try { blob = await shrinkImage(file); } catch (e) { toast('Dieses Bildformat kann die App nicht lesen'); return; }
+  if (!blob) { toast('Foto konnte nicht verkleinert werden'); return; }
+  toast('Foto wird hochgeladen …');
+  try {
+    const meta = await dbxPutFile(`${PHOTO_DIR}/${id}/foto-${Date.now().toString(36)}.jpg`, blob);
+    const path = meta.path_display || meta.path_lower;
+    photoMem.set(path, { url: URL.createObjectURL(blob), exp: Date.now() + 3.5 * 3600e3 });
+    const old = (view.recipes[id] || {}).photo;
+    commit({ t: 'setRecipe', id, patch: { photo: path } });
+    if (old && old !== path) dbxApi('files/delete_v2', { path: old }).catch(() => {});
+    toast('Foto gespeichert');
+  } catch (e) { toast(e.message || 'Foto konnte nicht gespeichert werden'); }
+}
+const thumb = (r, cls = 'thumb') => {
+  const src = photoSrc(r.photo), [bg, fg] = catColor(r.cat);
+  return src ? `<span class="${cls}" style="background-image:url('${esc(src)}')"></span>`
+    : `<span class="${cls} nophoto" style="background:${bg};color:${fg}">${I.pot}</span>`;
+};
+
+/* ---------- Mengen umrechnen ---------- */
+const UNIT = '(?:kg|g|mg|l|ml|cl|dl|EL|TL|Msp\\.?|Prise[n]?|Stk\\.?|Stück|Bund|Dose[n]?|Pck\\.?|Päckchen|Packung(?:en)?|Tasse[n]?|Becher|Glas|Gläser|Zehe[n]?|Scheibe[n]?|Zweig(?:e)?|Handvoll|Tüte[n]?|Würfel|Blatt|Blätter|Stange[n]?|Liter|Gramm|Kilo)';
+const FRAC = { '½': .5, '¼': .25, '¾': .75, '⅓': 1 / 3, '⅔': 2 / 3, '⅛': .125 };
+const NUM = '(?:\\d+\\s+\\d+/\\d+|\\d+/\\d+|\\d+(?:[.,]\\d+)?\\s*[½¼¾⅓⅔⅛]?|[½¼¾⅓⅔⅛])';
+const QTY_RE = new RegExp(`^(ca\\.\\s*)?(${NUM})(\\s*[-–]\\s*(${NUM}))?(\\s*${UNIT}\\b\\.?)?\\s*`);
+function parseNum(s) {
+  s = s.trim();
+  let m;
+  if ((m = s.match(/^(\d+)\s+(\d+)\/(\d+)$/))) return +m[1] + m[2] / m[3];
+  if ((m = s.match(/^(\d+)\/(\d+)$/))) return m[1] / m[2];
+  if ((m = s.match(/^(\d+(?:[.,]\d+)?)?\s*([½¼¾⅓⅔⅛])?$/))) return (m[1] ? parseFloat(m[1].replace(',', '.')) : 0) + (m[2] ? FRAC[m[2]] : 0);
+  return NaN;
+}
+function fmtNum(x) {
+  if (x >= 20) return String(Math.round(x));
+  if (x >= 10) return String(Math.round(x * 2) / 2).replace('.5', ',5');
+  const whole = Math.floor(x), rest = x - whole;
+  const fr = [[0, ''], [.25, '¼'], [1 / 3, '⅓'], [.5, '½'], [2 / 3, '⅔'], [.75, '¾'], [1, '']].reduce((a, b) => Math.abs(b[0] - rest) < Math.abs(a[0] - rest) ? b : a);
+  const w = fr[0] === 1 ? whole + 1 : whole;
+  if (!fr[1]) return String(w || (x > 0 ? '¼' : '0'));
+  return (w ? w : '') + fr[1];
+}
+/* Zutat zerlegen: Menge (umgerechnet), Einheit, Rest. Zeilen mit Doppelpunkt am Ende sind Zwischenüberschriften. */
+function ingParts(text, k = 1) {
+  const t = String(text || '').trim();
+  if (/:\s*$/.test(t) && t.length < 60) return { head: t.replace(/:\s*$/, '') };
+  const m = t.match(QTY_RE);
+  if (!m || !m[2]) return { qty: '', rest: t };
+  const a = parseNum(m[2]), b = m[4] ? parseNum(m[4]) : NaN;
+  if (isNaN(a)) return { qty: '', rest: t };
+  let q = (m[1] || '') + (k === 1 ? m[2].trim() : fmtNum(a * k)) + (m[4] ? '–' + (k === 1 ? m[4].trim() : fmtNum(b * k)) : '');
+  q += m[5] ? ' ' + m[5].trim() : '';
+  return { qty: q, rest: t.slice(m[0].length) };
+}
+const servings = {}; // gewählte Personenzahl je Rezept (nur auf diesem Gerät, solange die App offen ist)
+const factor = r => r.serves && servings[r.id] ? servings[r.id] / r.serves : 1;
+const ingHtml = (text, k) => {
+  const p = ingParts(text, k);
+  if (p.head) return `<li class="inghead">${esc(p.head)}</li>`;
+  return `<li class="ing"><span class="qty">${esc(p.qty)}</span><span class="ingtext">${esc(p.rest)}</span></li>`;
+};
+
+/* ---------- Kochen: Fortschritt nur auf diesem Gerät ---------- */
+const runs = lsGet('runs', {});
+const saveRuns = () => lsSet('runs', runs);
+const runKey = (i, t) => i + ':' + t;
+function cookSeq(r, tab) { // abzuhakende Punkte: Zutaten ohne Zwischenüberschriften, Schritte
+  if (tab === 'z') { let head = ''; return r.ingredients.map((t, i) => { const p = ingParts(t); if (p.head) { head = p.head; return null; } return { key: runKey(i, t), i, text: t, head }; }).filter(Boolean); }
+  return r.steps.map((t, i) => ({ key: runKey(i, t), i, text: t, n: i + 1 }));
+}
+function runOf(id) {
+  const run = runs[id] || (runs[id] = { tab: 'z', done: { z: [], s: [] }, cur: { z: 0, s: 0 }, at: Date.now() });
+  if (Date.now() - (run.at || 0) > 18 * 3600e3) { run.done = { z: [], s: [] }; run.cur = { z: 0, s: 0 }; run.tab = 'z'; } // am nächsten Tag frisch anfangen
+  run.at = Date.now();
+  return run;
+}
+
+/* ---------- Ansichten ---------- */
+function route() {
+  const h = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
+  if (h[0] === 'kategorie' && cat(h[1])) return { v: 'cat', id: h[1] };
+  if (h[0] === 'rezept' && view.recipes[h[1]]) return { v: h[2] === 'bearbeiten' ? 'edit' : h[2] === 'kochen' ? 'cook' : 'recipe', id: h[1] };
+  if (h[0] === 'kategorien') return { v: 'cats' };
+  if (h[0] === 'einstellungen') return { v: 'settings' };
+  return { v: 'home' };
+}
+const refreshBtn = () => `<button class="iconbtn" data-act="refresh" aria-label="Aktualisieren">${I.refresh}</button>`;
+function topBar(backHref, backLabel, right = '') {
+  return `<div class="bar">${backHref ? `<a class="back" href="${backHref}">${I.back}${esc(backLabel)}</a>` : '<span></span>'}<div class="icons">${right}</div></div>`;
+}
+const foot = () => `<a class="foot" href="#/einstellungen" data-status></a>`;
+
+let search = '';
+function recipeRow(r, sub) {
+  return `<a class="row rrow" href="#/rezept/${encodeURIComponent(r.id)}">${thumb(r)}<span class="listtext"><span class="listname">${esc(r.name || 'Ohne Namen')}</span><span class="liststat">${esc(sub)}</span></span><span class="chev">${I.chev}</span></a>`;
+}
+const recipeSub = r => {
+  if (!r.ingredients.length && !r.steps.length) return r.source ? 'nur Link · noch ergänzen' : 'noch leer';
+  return [r.serves ? `für ${r.serves} Personen` : '', r.ingredients.filter(t => !ingParts(t).head).length + ' Zutaten'].filter(Boolean).join(' · ');
+};
+function searchHtml() {
+  const q = norm(search).trim(); if (!q) return '';
+  const words = q.split(/\s+/);
+  const hits = Object.values(view.recipes).map(r => {
+    const name = norm(r.name), ing = norm(r.ingredients.join(' '));
+    if (!words.every(w => name.includes(w) || ing.includes(w))) return null;
+    return { r, score: words.filter(w => name.includes(w)).length };
+  }).filter(Boolean).sort((a, b) => b.score - a.score || a.r.name.localeCompare(b.r.name, 'de'));
+  if (!hits.length) return `<div class="card"><div class="empty">Nichts gefunden für „${esc(search.trim())}“.</div></div>`;
+  return `<div class="card">${hits.slice(0, 60).map(({ r }) => recipeRow(r, (cat(r.cat) || {}).name || 'Ohne Kategorie')).join('')}</div>`;
+}
+function homeBody() {
+  if (search.trim()) return `<section class="group"><div class="grouphead"><span class="grouptitle">Suche</span></div>${searchHtml()}</section>`;
+  const recent = Object.values(view.recipes).filter(r => r.cooked).sort((a, b) => b.cooked.localeCompare(a.cooked)).slice(0, 4);
+  const loose = recipesIn('');
+  return `${recent.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">Zuletzt gekocht</span></div>
+      <div class="recent">${recent.map(r => `<a class="rcard" href="#/rezept/${encodeURIComponent(r.id)}">${thumb(r, 'rphoto')}<span class="rname">${esc(r.name)}</span></a>`).join('')}</div></section>` : ''}
+    <section class="group"><div class="grouphead"><span class="grouptitle">Kategorien</span></div>
+      <div class="catgrid">${view.cats.map(c => { const [bg, fg] = FARBEN[c.color] || FARBEN.grau, n = recipesIn(c.id).length;
+        return `<a class="cattile" href="#/kategorie/${encodeURIComponent(c.id)}"><span class="catdot" style="background:${bg}"><span style="background:${fg}"></span></span><span class="catname">${esc(c.name)}</span><span class="catn">${n || ''}</span></a>`; }).join('')}
+      ${loose.length ? `<a class="cattile" href="#/kategorie/"><span class="catdot" style="background:#ECEBE7"><span style="background:#6B6A65"></span></span><span class="catname">Ohne Kategorie</span><span class="catn">${loose.length}</span></a>` : ''}</div>
+    </section>`;
+}
+function vHome() {
+  return `<div class="screen">
+    <header class="top">${topBar('', '', `${refreshBtn()}<a class="iconbtn" href="#/kategorien" aria-label="Kategorien bearbeiten">${I.pen}</a>`)}
+      <h1>Rezepte</h1>
+      <label class="searchbox">${I.search}<input type="search" data-act="search" placeholder="Rezept oder Zutat suchen" value="${esc(search)}" autocomplete="off" enterkeyhint="search"></label>
+    </header>
+    <main class="content" id="homebody">${homeBody()}</main>
+    ${foot()}
+  </div>`;
+}
+function vCat(id) {
+  const c = cat(id) || { name: 'Ohne Kategorie' }, list = recipesIn(id);
+  return `<div class="screen">
+    <header class="top">${topBar('#/', 'Rezepte', `<button class="iconbtn" data-act="newRecipe" data-cat="${esc(id)}" aria-label="Neues Rezept">${I.plus}</button>`)}
+      <h1>${esc(c.name)}</h1></header>
+    <main class="content">
+      ${list.length ? `<div class="card">${list.map(r => recipeRow(r, recipeSub(r))).join('')}</div>`
+        : `<div class="card"><div class="empty">Noch keine Rezepte. Mit + legst du eins an.</div></div>`}
+    </main>
+  </div>`;
+}
+function vRecipe(id) {
+  const r = view.recipes[id], c = cat(r.cat), k = factor(r), n = servings[id] || r.serves;
+  const src = photoSrc(r.photo), [bg, fg] = catColor(r.cat);
+  const steps = r.steps.filter(s => s.trim());
+  return `<div class="screen">
+    <div class="rhero ${src ? '' : 'nophoto'}" style="${src ? `background-image:url('${esc(src)}')` : `background:${bg};color:${fg}`}">
+      ${src ? '' : `<span class="rheroicon">${I.pot}</span>`}
+      <div class="rherobar"><a class="pill" href="#/kategorie/${encodeURIComponent(c ? c.id : '')}">${I.back}${esc(c ? c.name : 'Rezepte')}</a>
+        <a class="pill round" href="#/rezept/${encodeURIComponent(id)}/bearbeiten" aria-label="Rezept bearbeiten">${I.pen}</a></div>
+    </div>
+    <main class="content">
+      <h1 class="rtitle">${esc(r.name || 'Ohne Namen')}</h1>
+      ${r.serves ? `<div class="stepper"><span>Personen</span><div class="stepbtns">
+        <button data-act="serves" data-d="-1" aria-label="Weniger" ${n <= 1 ? 'disabled' : ''}>−</button><b>${n}</b><button data-act="serves" data-d="1" aria-label="Mehr">+</button></div></div>
+        ${k !== 1 ? `<div class="hint" style="margin-top:-8px">Mengen für ${n} statt ${r.serves} Personen umgerechnet · <button class="textbtn small" data-act="servesReset">zurück auf ${r.serves}</button></div>` : ''}` : ''}
+      ${r.ingredients.length || steps.length ? `<a class="primary" href="#/rezept/${encodeURIComponent(id)}/kochen">${I.pot} Jetzt kochen</a>` : ''}
+      ${r.ingredients.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">Zutaten</span></div>
+        <ul class="card inglist">${r.ingredients.map(t => ingHtml(t, k)).join('')}</ul></section>` : ''}
+      ${steps.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">Zubereitung</span></div>
+        <ol class="card steplist">${steps.map((s, i) => `<li><span class="stepn">${i + 1}</span><span class="steptext">${linkify(s)}</span></li>`).join('')}</ol></section>` : ''}
+      ${r.notes ? `<section class="group"><div class="grouphead"><span class="grouptitle">Notizen</span></div><div class="card"><div class="para notes">${linkify(r.notes)}</div></div></section>` : ''}
+      ${r.source ? `<section class="group"><div class="grouphead"><span class="grouptitle">Quelle</span></div><div class="card"><a class="row" href="${esc(linkHref(r.source))}" target="_blank" rel="noopener">${I.link}<span class="label">${esc(/^(https?:|www\.)/i.test(r.source) ? linkShort(r.source) : r.source)}</span><span class="chev">${I.chev}</span></a></div></section>` : ''}
+      ${!r.ingredients.length && !steps.length ? `<div class="card"><div class="empty">Dieses Rezept ist noch leer. Über den Stift oben trägst du Zutaten und Zubereitung ein.</div></div>` : ''}
+      ${r.cooked ? `<p class="hint">Zuletzt gekocht am ${fmtDate(r.cooked)}</p>` : ''}
+    </main>
+  </div>`;
+}
+let delAsk = null;
+function vEdit(id) {
+  const r = view.recipes[id];
+  const opts = view.cats.map(c => `<option value="${esc(c.id)}" ${c.id === r.cat ? 'selected' : ''}>${esc(c.name)}</option>`).join('') + (cat(r.cat) ? '' : '<option value="" selected>Ohne Kategorie</option>');
+  const src = photoSrc(r.photo);
+  return `<div class="screen">
+    <header class="top">${topBar('', '', `<a class="textbtn strong" href="#/rezept/${encodeURIComponent(id)}">Fertig</a>`)}<h1>Rezept bearbeiten</h1></header>
+    <main class="content">
+      <div class="card">
+        <div class="field"><label for="f-name">Name</label><input id="f-name" data-f="name" value="${esc(r.name)}" placeholder="z. B. Ofenfrikadellen"></div>
+        <div class="field"><label for="f-cat">Kategorie</label><select id="f-cat" data-f="cat">${opts}</select></div>
+        <div class="field"><label for="f-serves">Für wie viele Personen?</label><input id="f-serves" data-f="serves" type="number" inputmode="numeric" min="1" max="99" value="${esc(r.serves || '')}" placeholder="leer lassen, wenn es nicht passt"></div>
+        <div class="field"><label>Foto</label>
+          <div class="photorow">${src ? `<span class="thumb big" style="background-image:url('${esc(src)}')"></span>` : ''}
+          <label class="secondary filebtn">${I.camera} ${r.photo ? 'Foto ändern' : 'Foto hinzufügen'}<input type="file" accept="image/*" data-act="photo" hidden></label>
+          ${r.photo ? `<button class="textbtn small" data-act="photoDel" style="color:var(--danger)">Entfernen</button>` : ''}</div></div>
+      </div>
+      <section class="group"><div class="grouphead"><span class="grouptitle">Zutaten</span></div>
+        <div class="card"><div class="field"><textarea data-f="ingredients" rows="8" placeholder="Eine Zutat pro Zeile, z. B.&#10;300 g gehacktes Rindfleisch&#10;1 weiße Zwiebel">${esc(r.ingredients.join('\n'))}</textarea>
+        <span class="hint" style="padding:0">Eine Zutat pro Zeile, Menge vorne. Eine Zeile mit Doppelpunkt am Ende wird Zwischenüberschrift (z. B. „Für die Soße:“).</span></div></div></section>
+      <section class="group"><div class="grouphead"><span class="grouptitle">Zubereitung</span></div>
+        <div class="card"><div class="field"><textarea data-f="steps" rows="10" placeholder="Schritte durch eine Leerzeile trennen">${esc(r.steps.join('\n\n'))}</textarea>
+        <span class="hint" style="padding:0">Zwischen zwei Schritten eine Leerzeile lassen. Die Nummern macht die App.</span></div></div></section>
+      <section class="group"><div class="grouphead"><span class="grouptitle">Notizen und Quelle</span></div>
+        <div class="card"><div class="field"><label for="f-notes">Notizen</label><textarea id="f-notes" data-f="notes" rows="3" placeholder="Tipps, Varianten, was beim letzten Mal anders war">${esc(r.notes || '')}</textarea></div>
+        <div class="field"><label for="f-source">Quelle (Link oder Buch)</label><input id="f-source" data-f="source" value="${esc(r.source || '')}" placeholder="https://… oder „Kochbuch S. 42“" autocapitalize="off"></div></div></section>
+      <button class="secondary danger" data-act="delRecipe">${delAsk === id ? 'Wirklich löschen? Noch einmal tippen' : 'Rezept löschen'}</button>
+    </main>
+  </div>`;
+}
+let catDel = null;
+function vCats() {
+  return `<div class="screen">
+    <header class="top">${topBar('', '', `<a class="textbtn strong" href="#/">Fertig</a>`)}<h1>Kategorien</h1></header>
+    <main class="content">
+      <div class="card">${view.cats.map((c, i) => { const [bg, fg] = FARBEN[c.color] || FARBEN.grau, n = recipesIn(c.id).length;
+        return `<div class="erow catrow"><button class="swatch on" data-act="catColor" data-c="${esc(c.id)}" style="background:${bg};border-color:${fg}" aria-label="Farbe wechseln"><span style="background:${fg};opacity:1"></span></button>
+          <input class="catinput" data-cat="${esc(c.id)}" value="${esc(c.name)}" aria-label="Name der Kategorie">
+          <button class="iconbtn small" data-act="catMove" data-c="${esc(c.id)}" data-d="-1" ${i ? '' : 'disabled'} aria-label="Nach oben">${I.up}</button>
+          <button class="iconbtn small" data-act="catMove" data-c="${esc(c.id)}" data-d="1" ${i < view.cats.length - 1 ? '' : 'disabled'} aria-label="Nach unten">${I.down}</button>
+          <button class="minus" data-act="catDel" data-c="${esc(c.id)}" aria-label="Kategorie löschen"><span></span></button></div>
+          ${catDel === c.id ? `<div class="para" style="color:var(--danger)">${n ? `Erst die ${n} Rezept${n === 1 ? '' : 'e'} verschieben, dann löschen.` : 'Leere Kategorie löschen? Noch einmal auf das rote Minus tippen.'}</div>` : ''}`; }).join('')}
+        <div class="addrow"><span class="plus">+</span><input data-act="catAdd" placeholder="Neue Kategorie" enterkeyhint="done"></div>
+      </div>
+      <p class="hint">Farbpunkt antippen wechselt die Farbe. Löschen geht nur bei leeren Kategorien.</p>
+    </main>
+  </div>`;
+}
+
+/* Kochen: Walze wie beim Packen in der Reisen-App */
+function vCook(id) {
+  const r = view.recipes[id], run = runOf(id), tab = run.tab, k = factor(r);
+  const seq = cookSeq(r, tab), done = new Set(run.done[tab]);
+  const head = `<div class="bar"><a class="back" href="#/rezept/${encodeURIComponent(id)}">${I.back}Rezept</a><div class="icons"><span class="count" style="padding:0 6px">${seq.filter(x => done.has(x.key)).length} / ${seq.length}</span></div></div>`;
+  const tabs = `<div class="cooktabs"><button class="${tab === 'z' ? 'on' : ''}" data-act="cookTab" data-tab="z">Zutaten</button><button class="${tab === 's' ? 'on' : ''}" data-act="cookTab" data-tab="s">Zubereitung</button></div>`;
+  const label = x => tab === 'z' ? (() => { const p = ingParts(x.text, k); return (p.qty ? p.qty + ' ' : '') + p.rest; })() : x.text;
+  if (!seq.length) return `<div class="screen"><div class="run">${head}<div class="cooktitle">${esc(r.name)}</div>${tabs}
+    <div class="finished"><div class="sub">${tab === 'z' ? 'Keine Zutaten eingetragen.' : 'Keine Schritte eingetragen.'}</div></div></div></div>`;
+  const allDone = seq.every(x => done.has(x.key));
+  if (allDone && !run.review) {
+    const other = tab === 'z' ? cookSeq(r, 's') : [];
+    return `<div class="screen"><div class="run">${head}<div class="cooktitle">${esc(r.name)}</div>${tabs}
+      <div class="finished"><div class="badge">${I.tick(44, '#fff', 1.8)}</div>
+        <h2>${tab === 'z' ? 'Alles bereit!' : 'Guten Appetit!'}</h2>
+        <div class="sub">${tab === 'z' ? `Alle ${seq.length} Zutaten sind da.` : 'Alle Schritte erledigt.'}</div></div>
+      ${tab === 'z' && other.length ? `<button class="primary" data-act="cookTab" data-tab="s">Zur Zubereitung ${I.arrow}</button>`
+        : `<button class="primary" data-act="cookFinish">Fertig gekocht</button>`}
+      <div class="runlinks"><button class="later" data-act="cookReset">${tab === 'z' ? 'Zutaten neu abhaken' : 'Noch einmal von vorn'}</button></div>
+    </div></div>`;
+  }
+  let ci = Math.max(0, Math.min(seq.length - 1, run.cur[tab] || 0));
+  const prev = wheelPos[id + tab]; wheelPos[id + tab] = ci;
+  const shift = prev == null ? 0 : Math.max(-2, Math.min(2, ci - prev));
+  const cls = { '-2': 'wm2', '-1': 'wm1', '0': 'w0', '1': 'wp1', '2': 'wp2' };
+  const cur = seq[ci];
+  const slots = [-2, -1, 0, 1, 2].map(o => {
+    const x = seq[ci + o];
+    if (!x) return `<div class="wslot ${cls[o]}" aria-hidden="true"></div>`;
+    const d = done.has(x.key);
+    if (o === 0) {
+      if (tab === 'z') { const p = ingParts(x.text, k); return `<div class="wslot w0 ${d ? 'isdone' : ''}">${x.head ? `<span class="whead">${esc(x.head)}</span>` : ''}${p.qty ? `<span class="wqty">${esc(p.qty)}</span>` : ''}<span class="wtext">${esc(p.rest)}</span></div>`; }
+      return `<div class="wslot w0 step ${d ? 'isdone' : ''}"><span class="whead">Schritt ${x.n} von ${seq.length}</span><span class="wtext">${esc(x.text)}</span></div>`;
+    }
+    return `<button class="wslot ${cls[o]} ${d ? 'isdone' : ''}" data-act="cookJump" data-i="${ci + o}">${d ? `<span class="wtick">${I.tick(16, 'currentColor', 2.4)}</span>` : ''}<span class="wtext">${esc(label(x))}</span></button>`;
+  }).join('');
+  const pct = Math.round(seq.filter(x => done.has(x.key)).length / seq.length * 100);
+  return `<div class="screen"><div class="run">${head}
+    <div class="cooktitle">${esc(r.name)}</div>${tabs}
+    <div class="progress"><div style="width:${pct}%"></div></div>
+    <div class="current wheelwrap"><div class="wheel${shift ? ' roll' : ''}" style="--from:${shift * 46}px">${slots}</div></div>
+    ${done.has(cur.key) ? `<button class="done-btn undo" data-act="cookUndo">Wieder offen</button>`
+      : `<button class="done-btn" data-act="cookDone">${I.tick(22, '#fff', 2)} ${tab === 'z' ? 'Habe ich' : 'Erledigt'}</button>`}
+    <div class="runlinks"><button class="later" data-act="cookStep" data-d="-1" ${ci ? '' : 'disabled style="opacity:.4"'}>${I.back} Zurück</button>
+      <button class="later" data-act="cookStep" data-d="1" ${ci < seq.length - 1 ? '' : 'disabled style="opacity:.4"'}>Weiter ›</button></div>
+  </div></div>`;
+}
+const wheelPos = {};
+
+function vLogin() {
+  const code = isStandalone() || (lsGet('verifier', null) && !lsGet('withRedirect', false));
+  return `<div class="screen"><div class="run" style="justify-content:center;text-align:center;align-items:center;gap:16px">
+    <img src="apple-touch-icon.png?v=1" alt="" style="width:96px;height:96px;border-radius:22px">
+    <h2 style="margin:0;font-size:26px">Rezepte</h2>
+    <p class="sub" style="max-width:320px">Die Rezepte liegen in eurer Dropbox. Ohne Verbindung wird nichts angezeigt.</p>
+    <a class="primary" data-act="login" href="${esc(loginHref(!isStandalone()))}" ${isStandalone() ? 'target="_blank" rel="noopener"' : ''} style="max-width:340px">Verbindung zur Dropbox herstellen</a>
+    ${code ? `<form class="field" data-act="code" style="width:100%;max-width:340px;border:0;padding:0"><label for="code">Nach der Anmeldung zeigt Dropbox einen Code. Kopieren und hier einfügen:</label>
+      <input id="code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Code einfügen"><button class="secondary" style="margin-top:6px">Code bestätigen</button></form>` : ''}
+    <p class="hint" style="max-width:320px">Tipp: In Safari über Teilen › Zum Home-Bildschirm ablegen, dann über das Symbol öffnen und dort verbinden.</p>
+  </div></div>`;
+}
+function vSettings() {
+  const pendingCode = lsGet('verifier', null) && !lsGet('withRedirect', false), conn = connected();
+  const n = Object.keys(view.recipes).length;
+  return `<div class="screen">
+    <header class="top">${topBar('#/', 'Rezepte', refreshBtn())}<h1>Einstellungen</h1></header>
+    <main class="content">
+      <section class="group"><div class="grouphead"><span class="grouptitle">Dropbox</span></div>
+        <div class="card">
+          <div class="para">${conn ? `<b>Verbunden.</b> ${n} Rezept${n === 1 ? '' : 'e'} liegen in eurer Dropbox unter <b>Apps › Wohnmobil-Checkliste › rezepte.json</b>, die Fotos im Ordner <b>rezepte</b>.`
+            : 'Meldet euch auf jedem iPhone einmal mit eurem <b>gemeinsamen Dropbox-Konto</b> an. Danach werden die Rezepte automatisch abgeglichen.'}</div>
+          <div class="para" data-status style="display:flex;align-items:center;gap:8px;padding-top:0"></div>
+          ${conn ? `<div class="btnrow"><button class="secondary" data-act="refresh">Jetzt abgleichen</button><button class="secondary danger" data-act="logout">Abmelden</button></div>`
+          : `<div class="btnrow"><a class="primary" data-act="login" href="${esc(loginHref(!isStandalone()))}" ${isStandalone() ? 'target="_blank" rel="noopener"' : ''}>Mit Dropbox anmelden</a></div>
+            ${pendingCode || isStandalone() ? `<form class="field" data-act="code"><label for="code">Code von Dropbox:</label>
+              <input id="code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Code einfügen"><button class="secondary" style="margin-top:6px">Code bestätigen</button></form>` : ''}`}
+        </div>
+        ${store.error && conn ? `<p class="hint">Letzter Fehler: ${esc(store.error)}</p>` : ''}
+      </section>
+      <section class="group"><div class="grouphead"><span class="grouptitle">Sicherung</span></div>
+        <div class="card"><div class="para">Alle Rezepte als Datei sichern oder eine Sicherung zurückspielen (ersetzt alle Rezepte). Fotos bleiben in der Dropbox.</div>
+          <div class="btnrow"><button class="secondary" data-act="export">Exportieren</button><button class="secondary" data-act="import">Importieren</button></div>
+          <input type="file" id="importfile" accept=".json,application/json" hidden></div>
+      </section>
+      <section class="group"><div class="grouphead"><span class="grouptitle">Tipp</span></div>
+        <div class="card"><div class="para">In Safari über <b>Teilen › Zum Home-Bildschirm</b> ablegen – dann startet die Rezepte-App wie eine App und bleibt angemeldet.</div></div>
+      </section>
+      <p class="hint" style="text-align:center">Version ${APP_VERSION}</p>
+    </main>
+  </div>`;
+}
+
+/* ---------- Rendern ---------- */
+let lastRouteKey = '';
+function autosize(root = document) { root.querySelectorAll('textarea').forEach(t => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; }); }
+function render() {
+  const r = route(), key = r.v + (r.id || '');
+  const sy = key === lastRouteKey ? window.scrollY : 0;
+  const html = !connected() ? vLogin() : r.v === 'cat' ? vCat(r.id) : r.v === 'recipe' ? vRecipe(r.id) : r.v === 'edit' ? vEdit(r.id)
+    : r.v === 'cook' ? vCook(r.id) : r.v === 'cats' ? vCats() : r.v === 'settings' ? vSettings() : vHome();
+  $('#app').innerHTML = html;
+  renderStatus(); autosize();
+  window.scrollTo(0, sy);
+  lastRouteKey = key;
+  wakeLock(r.v === 'cook');
+}
+/* Beim Kochen bleibt der Bildschirm an */
+let lock = null;
+async function wakeLock(on) {
+  try {
+    if (on && !lock && navigator.wakeLock && document.visibilityState === 'visible') { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); }
+    if (!on && lock) { const l = lock; lock = null; await l.release(); }
+  } catch (e) { lock = null; }
+}
+
+/* ---------- Aktionen ---------- */
+function newRecipe(catId) {
+  const id = uid();
+  commit({ t: 'setRecipe', id, patch: { name: '', cat: catId || '', serves: 4, ingredients: [], steps: [] } }, true);
+  location.hash = '#/rezept/' + id + '/bearbeiten';
+  setTimeout(() => { const n = $('#f-name'); if (n) n.focus(); }, 80);
+}
+function cookMove(id, to) { const run = runOf(id); run.cur[run.tab] = to; run.review = false; saveRuns(); render(); }
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-act]'); if (!el) return;
+  const r = route(), id = r.id, act = el.dataset.act;
+  if (el.tagName === 'INPUT' || el.tagName === 'FORM' || el.tagName === 'SELECT') return;
+  switch (act) {
+    case 'login': if (!rememberLogin(!isStandalone())) { e.preventDefault(); toast('Einen Moment …'); } break;
+    case 'refresh': e.preventDefault(); sync(true); checkUpdate(); break;
+    case 'logout': if (el.dataset.ask) logout(); else { el.dataset.ask = '1'; el.textContent = 'Wirklich abmelden?'; } break;
+    case 'newRecipe': newRecipe(el.dataset.cat); break;
+    case 'serves': { const rec = view.recipes[id]; servings[id] = Math.max(1, Math.min(99, (servings[id] || rec.serves) + +el.dataset.d)); if (servings[id] === rec.serves) delete servings[id]; render(); break; }
+    case 'servesReset': delete servings[id]; render(); break;
+    case 'delRecipe': {
+      if (delAsk !== id) { delAsk = id; render(); break; }
+      const rec = view.recipes[id], back = '#/kategorie/' + encodeURIComponent(rec.cat || '');
+      delAsk = null; commit({ t: 'delRecipe', id }, true);
+      if (rec.photo) dbxApi('files/delete_v2', { path: rec.photo }).catch(() => {});
+      location.hash = back; toast('Rezept gelöscht'); break;
+    }
+    case 'photoDel': { const old = view.recipes[id].photo; commit({ t: 'setRecipe', id, patch: { photo: '' } }); if (old) dbxApi('files/delete_v2', { path: old }).catch(() => {}); break; }
+    case 'catColor': { const c = cat(el.dataset.c), i = FARB_NAMEN.indexOf(c.color); commit({ t: 'setCat', id: c.id, patch: { color: FARB_NAMEN[(i + 1) % FARB_NAMEN.length] } }); break; }
+    case 'catMove': commit({ t: 'moveCat', id: el.dataset.c, dir: +el.dataset.d }); break;
+    case 'catDel': {
+      const c = el.dataset.c;
+      if (catDel === c && !recipesIn(c).length) { catDel = null; commit({ t: 'delCat', id: c }); toast('Kategorie gelöscht'); }
+      else { catDel = c; render(); }
+      break;
+    }
+    case 'cookTab': { const run = runOf(id); run.tab = el.dataset.tab; run.review = false; saveRuns(); render(); break; }
+    case 'cookStep': { const run = runOf(id), seq = cookSeq(view.recipes[id], run.tab); cookMove(id, Math.max(0, Math.min(seq.length - 1, (run.cur[run.tab] || 0) + +el.dataset.d))); break; }
+    case 'cookJump': cookMove(id, +el.dataset.i); break;
+    case 'cookDone': {
+      const run = runOf(id), tab = run.tab, seq = cookSeq(view.recipes[id], tab), ci = Math.min(run.cur[tab] || 0, seq.length - 1);
+      if (!run.done[tab].includes(seq[ci].key)) run.done[tab].push(seq[ci].key);
+      const done = new Set(run.done[tab]);
+      let next = ci; for (let k = 1; k <= seq.length; k++) { const j = (ci + k) % seq.length; if (!done.has(seq[j].key)) { next = j; break; } }
+      run.cur[tab] = next; run.review = false; saveRuns();
+      if (navigator.vibrate) navigator.vibrate(15);
+      render(); break;
+    }
+    case 'cookUndo': { const run = runOf(id), tab = run.tab, seq = cookSeq(view.recipes[id], tab), x = seq[run.cur[tab] || 0]; run.done[tab] = run.done[tab].filter(k => k !== x.key); saveRuns(); render(); break; }
+    case 'cookReset': { const run = runOf(id); run.done[run.tab] = []; run.cur[run.tab] = 0; saveRuns(); render(); break; }
+    case 'cookFinish': { delete runs[id]; saveRuns(); commit({ t: 'cooked', id }, true); location.hash = '#/rezept/' + encodeURIComponent(id); toast('Guten Appetit!'); break; }
+    case 'export': {
+      const blob = new Blob([JSON.stringify(computeView(), null, 1)], { type: 'application/json' });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `rezepte-${new Date().toISOString().slice(0, 10)}.json`; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000); break;
+    }
+    case 'import': $('#importfile').click(); break;
+  }
+});
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.matches('[data-act="search"]')) { search = t.value; const b = $('#homebody'); if (b) b.innerHTML = homeBody(); return; }
+  if (t.matches('textarea')) { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; }
+});
+const splitSteps = v => v.replace(/\r/g, '').split(/\n\s*\n/).map(s => s.trim()).filter(Boolean);
+const splitLines = v => v.replace(/\r/g, '').split('\n').map(s => s.trim()).filter(Boolean);
+document.addEventListener('change', async e => {
+  const t = e.target, r = route();
+  if (t.matches('[data-f]') && r.v === 'edit') {
+    const f = t.dataset.f, rec = view.recipes[r.id]; let v = t.value;
+    if (f === 'ingredients') v = splitLines(v); else if (f === 'steps') v = splitSteps(v);
+    else if (f === 'serves') v = parseInt(v, 10) > 0 ? Math.min(99, parseInt(v, 10)) : null;
+    else v = v.trim();
+    if (JSON.stringify(v) === JSON.stringify(rec[f] ?? (f === 'serves' ? null : ''))) return;
+    commit({ t: 'setRecipe', id: r.id, patch: { [f]: v } }, true);
+    if (f === 'serves') delete servings[r.id];
+    if (f === 'cat' || f === 'serves') render();
+    return;
+  }
+  if (t.matches('[data-act="photo"]') && t.files && t.files[0]) { await setPhoto(r.id, t.files[0]); return; }
+  if (t.matches('.catinput')) { const v = t.value.trim(); if (v && v !== (cat(t.dataset.cat) || {}).name) commit({ t: 'setCat', id: t.dataset.cat, patch: { name: v } }, true); return; }
+  if (t.matches('[data-act="catAdd"]')) {
+    const v = t.value.trim(); if (!v) return;
+    const used = new Set(view.cats.map(c => c.color));
+    commit({ t: 'addCat', id: uid(), name: v, color: FARB_NAMEN.find(c => !used.has(c)) || 'grau' });
+    setTimeout(() => { const n = $('[data-act="catAdd"]'); if (n) n.focus(); }, 30);
+    return;
+  }
+  if (t.id === 'importfile' && t.files && t.files[0]) {
+    try {
+      const doc = JSON.parse(await t.files[0].text());
+      if (!doc || typeof doc.recipes !== 'object') throw new Error('Keine Rezepte-Sicherung');
+      commit({ t: 'replaceAll', doc }); toast(`${Object.keys(doc.recipes).length} Rezepte eingespielt`);
+    } catch (err) { toast('Import fehlgeschlagen: ' + err.message); }
+  }
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.matches('input.catinput, [data-act="catAdd"]')) { e.preventDefault(); e.target.blur(); }
+  if (e.key === 'Enter' && e.target.matches('[data-act="search"]')) e.target.blur();
+});
+document.addEventListener('submit', async e => {
+  if (!e.target.matches('[data-act="code"]')) return;
+  e.preventDefault();
+  const v = e.target.querySelector('input').value; if (!v.trim()) return;
+  try { await finishLogin(v); toast('Mit Dropbox verbunden'); location.hash = '#/'; render(); sync(); } catch (err) { toast('Anmeldung fehlgeschlagen: ' + err.message); }
+});
+
+/* ---------- Start ---------- */
+async function checkUpdate() {
+  try {
+    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+    const j = await r.json();
+    if (j.v > APP_VERSION && !typing()) location.replace(location.pathname + '?u=' + j.v + location.hash);
+  } catch (e) {}
+}
+async function boot() {
+  const q = new URLSearchParams(location.search);
+  if (q.get('code')) { // Rückkehr von Dropbox
+    history.replaceState(null, '', location.pathname + '#/');
+    try { await finishLogin(q.get('code')); toast('Mit Dropbox verbunden'); } catch (err) { toast('Anmeldung fehlgeschlagen: ' + err.message); }
+  } else if (q.get('error')) {
+    history.replaceState(null, '', location.pathname + '#/einstellungen'); toast('Anmeldung abgebrochen');
+  } else if (q.get('u')) history.replaceState(null, '', location.pathname + location.hash);
+  if (!connected()) store.status = 'off';
+  persist(); view = computeView();
+  render();
+  sync(); checkUpdate();
+}
+let lastEdit = null;
+window.addEventListener('hashchange', () => {
+  delAsk = null; catDel = null; if (route().v !== 'home') search = '';
+  const r = route();
+  if (lastEdit && !(r.v === 'edit' && r.id === lastEdit)) { // neues Rezept ohne Inhalt wieder verwerfen
+    const x = view.recipes[lastEdit];
+    if (x && !x.name && !x.ingredients.length && !x.steps.length && !x.photo && !x.notes && !x.source) commit({ t: 'delRecipe', id: lastEdit }, true);
+  }
+  lastEdit = r.v === 'edit' ? r.id : null;
+  render();
+});
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { sync(); checkUpdate(); if (route().v === 'cook') wakeLock(true); } });
+window.addEventListener('online', () => sync());
+setInterval(() => { if (document.visibilityState === 'visible' && connected() && !typing()) sync(); }, 20000);
+boot();
+
+/* Walze: hoch- und runterwischen blättert, ohne etwas abzuhaken */
+const W_STEP = 58;
+let wDrag = null, wSwallow = false, wCoast = null;
+const wStep = dir => {
+  const r = route(); if (r.v !== 'cook') return false;
+  const run = runOf(r.id), seq = cookSeq(view.recipes[r.id], run.tab), ci = run.cur[run.tab] || 0, j = ci + dir;
+  if (j < 0 || j >= seq.length) return false;
+  cookMove(r.id, j); return true;
+};
+const wEl = () => document.querySelector('.wheelwrap .wheel');
+const wSet = (off, anim) => { const el = wEl(); if (!el) return; el.style.animation = 'none'; el.style.transition = anim ? 'transform .22s cubic-bezier(.2,.8,.3,1)' : 'none'; el.style.transform = off ? `translateY(${off}px)` : ''; };
+function wMove(e) {
+  const d = wDrag; if (!d) return;
+  const y = e.touches[0].clientY, t = e.timeStamp;
+  d.vy = (y - d.ly) / Math.max(1, t - d.lt); d.ly = y; d.lt = t;
+  const dy = y - d.y; if (Math.abs(dy) > 6) d.moved = true;
+  if (!d.moved) return;
+  e.preventDefault();
+  let off = dy - d.used;
+  while (off <= -W_STEP / 2 && wStep(1)) { d.used -= W_STEP; off += W_STEP; }
+  while (off >= W_STEP / 2 && wStep(-1)) { d.used += W_STEP; off -= W_STEP; }
+  wSet(Math.max(-W_STEP, Math.min(W_STEP, off)) * 0.9, false);
+}
+function wEnd() {
+  const d = wDrag; if (!d) return; wDrag = null;
+  d.t.removeEventListener('touchmove', wMove); d.t.removeEventListener('touchend', wEnd); d.t.removeEventListener('touchcancel', wEnd);
+  if (!d.moved) return;
+  wSwallow = true; setTimeout(() => { wSwallow = false; }, 450);
+  wSet(0, true);
+  const v = d.vy;
+  let extra = Math.abs(v) > 0.45 ? Math.min(12, Math.round((Math.abs(v) - 0.3) * 6)) : 0;
+  if (!extra) return;
+  const dir = v < 0 ? 1 : -1; let gap = 55;
+  const tick = () => { if (!extra-- || !wStep(dir)) { wCoast = null; return; } gap *= 1.18; wCoast = setTimeout(tick, gap); };
+  wCoast = setTimeout(tick, 40);
+}
+document.addEventListener('touchstart', e => {
+  const w = e.target.closest && e.target.closest('.wheelwrap'); if (!w || e.touches.length !== 1) return;
+  if (wCoast) { clearTimeout(wCoast); wCoast = null; }
+  const t = e.target, y = e.touches[0].clientY;
+  wDrag = { t, y, ly: y, lt: e.timeStamp, vy: 0, used: 0, moved: false };
+  t.addEventListener('touchmove', wMove, { passive: false });
+  t.addEventListener('touchend', wEnd); t.addEventListener('touchcancel', wEnd);
+}, { passive: true });
+document.addEventListener('click', e => { if (wSwallow && e.target.closest && e.target.closest('.wheelwrap')) { e.stopPropagation(); e.preventDefault(); } }, true);
