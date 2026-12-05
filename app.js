@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 16;
+const APP_VERSION = 17;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -148,6 +148,7 @@ function applyOp(doc, op) {
     case 'setRecipe': { const r = doc.recipes[op.id] || (doc.recipes[op.id] = { id: op.id, name: '', cat: '', ingredients: [], steps: [], created: op.at }); Object.assign(r, op.patch, { updated: op.at }); break; }
     case 'delRecipe': delete doc.recipes[op.id]; break;
     case 'cooked': { const r = doc.recipes[op.id]; if (r) r.cooked = op.at; break; }
+    case 'setCooked': { const r = doc.recipes[op.id]; if (r) { if (op.date) r.cooked = op.date; else delete r.cooked; } break; }
     case 'addCat': if (!doc.cats.some(c => c.id === op.id)) doc.cats.push({ id: op.id, name: op.name, color: op.color }); break;
     case 'setCat': { const c = doc.cats.find(x => x.id === op.id); if (c) Object.assign(c, op.patch); break; }
     case 'delCat': doc.cats = doc.cats.filter(c => c.id !== op.id); break;
@@ -639,6 +640,8 @@ async function pastePhoto(id) {
   } catch (e) { toast('Kein Bild eingefügt'); }
 }
 /* Rezept duplizieren; Foto und PDF werden in der Dropbox mitkopiert, damit beide Rezepte unabhängig bleiben */
+/* ISO-Zeit → JJJJ-MM-TT in Ortszeit (für das Datumsfeld) */
+function isoDay(iso) { const d = new Date(iso); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 async function copyRecipe(id) {
   const r = view.recipes[id]; if (!r) return;
   const nid = uid(), { cooked, created, updated, pos, photo, pdf, ...rest } = clone(r);
@@ -758,6 +761,9 @@ function vEdit(id) {
       <section class="group"><div class="grouphead"><span class="grouptitle">Notizen und Quelle</span></div>
         <div class="card"><div class="field"><label for="f-notes">Notizen</label><textarea id="f-notes" data-f="notes" rows="3" placeholder="Tipps, Varianten, was beim letzten Mal anders war">${esc(r.notes || '')}</textarea></div>
         <div class="field"><label for="f-source">Quelle (Link oder Buch)</label><input id="f-source" data-f="source" value="${esc(r.source || '')}" placeholder="https://… oder „Kochbuch S. 42“" autocapitalize="off"></div></div></section>
+      <section class="group"><div class="grouphead"><span class="grouptitle">Zuletzt gekocht</span></div>
+        <div class="card"><div class="field"><label for="f-cooked">Datum</label><input id="f-cooked" type="date" data-act="cookedDate" value="${r.cooked ? isoDay(r.cooked) : ''}"></div>
+        ${r.cooked ? `<button class="secondary" data-act="cookedDel" style="margin:0 14px 14px;width:calc(100% - 28px)">Datum löschen</button>` : ''}</div></section>
       <button class="secondary" data-act="toggleKind">In eine Notiz umwandeln (ohne Zutaten und Schritte)</button>`}
       <button class="secondary" data-act="copyRecipe">${I.plus} Kopie anlegen</button>
       <button class="secondary danger" data-act="delRecipe">${delAsk === id ? 'Wirklich löschen? Noch einmal tippen' : (isNote(r) ? 'Notiz löschen' : 'Rezept löschen')}</button>
@@ -1107,6 +1113,7 @@ document.addEventListener('click', e => {
     case 'serves': { const rec = view.recipes[id]; servings[id] = Math.max(1, Math.min(99, (servings[id] || rec.serves) + +el.dataset.d)); if (servings[id] === rec.serves) delete servings[id]; render(); break; }
     case 'servesReset': delete servings[id]; render(); break;
     case 'copyRecipe': copyRecipe(id); break;
+    case 'cookedDel': commit({ t: 'setCooked', id, date: null }, true); render(); toast('Datum gelöscht'); break;
     case 'delRecipe': {
       if (delAsk !== id) { delAsk = id; render(); break; }
       const rec = view.recipes[id], back = '#/kategorie/' + encodeURIComponent(rec.cat || '');
@@ -1181,6 +1188,7 @@ document.addEventListener('change', async e => {
     if (f === 'cat' || f === 'serves') render();
     return;
   }
+  if (t.matches('[data-act="cookedDate"]') && r.v === 'edit') { commit({ t: 'setCooked', id: r.id, date: t.value ? new Date(t.value + 'T12:00').toISOString() : null }, true); render(); return; }
   if (t.matches('[data-act="photo"]') && t.files && t.files[0]) { await setPhoto(r.id, t.files[0]); return; }
   if (t.matches('.ing-q,.ing-u,.ing-n,.ing-h') && r.v === 'edit') { const list = ingCollect().filter(Boolean); if (JSON.stringify(list) !== JSON.stringify(view.recipes[r.id].ingredients)) commit({ t: 'setRecipe', id: r.id, patch: { ingredients: list } }, true); return; }
   if (t.matches('[data-act="fillFile"]') && t.files && t.files[0]) { await fillRecipe(r.id, { file: t.files[0] }); return; }
