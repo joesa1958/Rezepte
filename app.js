@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 11;
+const APP_VERSION = 12;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -372,7 +372,7 @@ const thumb = (r, cls = 'thumb') => {
 };
 
 /* ---------- Mengen umrechnen ---------- */
-const UNIT = '(?:kg|g|mg|l|ml|cl|dl|EL|TL|Msp\\.?|Prise[n]?|Stk\\.?|Stück|Bund|Dose[n]?|Pck\\.?|Päckchen|Packung(?:en)?|Tasse[n]?|Becher|Glas|Gläser|Zehe[n]?|Scheibe[n]?|Zweig(?:e)?|Handvoll|Tüte[n]?|Würfel|Blatt|Blätter|Stange[n]?|Liter|Gramm|Kilo)';
+const UNIT = '(?:Pakete?|Pkt\\.?|Flaschen?|Köpfe|Kopf|Knollen?|Schalen?|Stiele?|Stängel|Rollen?|Riegel|Tafeln?|Spritzer|Schuss|Tropfen|Kugeln?|cm|kg|g|mg|l|ml|cl|dl|EL|TL|Msp\\.?|Prise[n]?|Stk\\.?|Stück|Bund|Dose[n]?|Pck\\.?|Päckchen|Packung(?:en)?|Tasse[n]?|Becher|Glas|Gläser|Zehe[n]?|Scheibe[n]?|Zweig(?:e)?|Handvoll|Tüte[n]?|Würfel|Blatt|Blätter|Stange[n]?|Liter|Gramm|Kilo)';
 const FRAC = { '½': .5, '¼': .25, '¾': .75, '⅓': 1 / 3, '⅔': 2 / 3, '⅛': .125 };
 const NUM = '(?:\\d+\\s+\\d+/\\d+|\\d+/\\d+|\\d+(?:[.,]\\d+)?\\s*[½¼¾⅓⅔⅛]?|[½¼¾⅓⅔⅛])';
 const QTY_RE = new RegExp(`^(ca\\.\\s*)?(${NUM})(\\s*[-–]\\s*(${NUM}))?(\\s*${UNIT}\\b\\.?)?\\s*`);
