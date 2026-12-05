@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 15;
+const APP_VERSION = 16;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -401,10 +401,25 @@ function ingParts(text, k = 1) {
   if (!m || !m[2]) return { qty: '', rest: t };
   const a = parseNum(m[2]), b = m[4] ? parseNum(m[4]) : NaN;
   if (isNaN(a)) return { qty: '', rest: t };
+  const u = m[5] ? m[5].trim() : '';
+  const mu = k !== 1 && METRISCH[u.replace(/\.$/, '')];
+  if (mu) {
+    /* Gewicht/Volumen: in g bzw. ml rechnen, dann passende Einheit wählen (unter 1 kg → g, ganze Zahlen) */
+    const [base, big, f] = mu, va = a * f * k, vb = m[4] ? b * f * k : NaN;
+    const gross = (isNaN(vb) ? va : vb) >= 1000;
+    const fm = v => gross ? metrGross(v) : metrKlein(v);
+    const q = (m[1] || '') + fm(va) + (m[4] ? '–' + fm(vb) : '') + ' ' + (gross ? big : base);
+    return { qty: q, rest: t.slice(m[0].length) };
+  }
   let q = (m[1] || '') + (k === 1 ? m[2].trim() : fmtNum(a * k)) + (m[4] ? '–' + (k === 1 ? m[4].trim() : fmtNum(b * k)) : '');
-  q += m[5] ? ' ' + m[5].trim() : '';
+  q += u ? ' ' + u : '';
   return { qty: q, rest: t.slice(m[0].length) };
 }
+const METRISCH = { kg: ['g', 'kg', 1000], Kilo: ['g', 'kg', 1000], g: ['g', 'kg', 1], Gramm: ['g', 'kg', 1], mg: ['g', 'kg', 0.001], l: ['ml', 'l', 1000], Liter: ['ml', 'l', 1000], ml: ['ml', 'l', 1], cl: ['ml', 'l', 10], dl: ['ml', 'l', 100] };
+/* unter 1000: ganze Zahl, ab 100 auf 5 gerundet, mindestens 1 */
+function metrKlein(v) { return String(Math.max(1, v >= 100 ? Math.round(v / 5) * 5 : Math.round(v))); }
+/* ab 1000: in kg/l, auf 50 g bzw. 50 ml gerundet, mit Komma */
+function metrGross(v) { return String(Math.round(v / 50) * 50 / 1000).replace('.', ','); }
 /* Zutaten-Editor als Liste: Menge | Einheit | Lebensmittel (gespeichert wird weiter als Textzeile) */
 const EINHEITEN = ['g', 'kg', 'ml', 'l', 'EL', 'TL', 'Prise', 'Msp.', 'Stück', 'Bund', 'Zehe', 'Scheibe', 'Stange', 'Zweig', 'Blatt', 'Kopf', 'Knolle', 'Dose', 'Glas', 'Becher', 'Flasche', 'Päckchen', 'Packung', 'Paket', 'Tüte', 'Tafel', 'Würfel', 'Handvoll', 'Tasse', 'cm'];
 const PLURAL = { Prise: 'Prisen', Zehe: 'Zehen', Scheibe: 'Scheiben', Stange: 'Stangen', Zweig: 'Zweige', Blatt: 'Blätter', Kopf: 'Köpfe', Knolle: 'Knollen', Dose: 'Dosen', Glas: 'Gläser', Flasche: 'Flaschen', Packung: 'Packungen', Paket: 'Pakete', Tüte: 'Tüten', Tafel: 'Tafeln', Tasse: 'Tassen' };
