@@ -592,3 +592,13 @@ textarea.tnotesview:focus { background: var(--bg); border-radius: 8px; box-shado
 .ingrow .ing-u { width: 72px; }
 .ingrow .iconbtn.small { width: 24px; }
 .ingrow .draghandle { width: 26px; }
+
+/* Version 14: Zutat zweizeilig – oben Menge/Einheit, darunter Lebensmittel über die volle Breite */
+.ingrow:not(.ishead) { flex-wrap: wrap; row-gap: 6px; padding: 10px 4px 10px 10px; }
+.ingrow .ing-q { width: 72px; }
+.ingrow .ing-u { width: 110px; }
+.ingrow .ingsp { flex: 1; }
+.ingrow .ing-n { order: 10; flex: 1 1 100%; width: 100%; margin-right: 6px; resize: none; overflow: hidden; line-height: 1.35; font-family: inherit; min-height: 40px; }
+.ingrow .iconbtn.small { width: 36px; }
+.ingrow .draghandle { width: 36px; }
+.ingrow textarea.ing-n { font-size: 16px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--bg); color: var(--ink); }

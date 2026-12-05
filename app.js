@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 13;
+const APP_VERSION = 14;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -429,7 +429,7 @@ function ingEditor(r) {
   const opts = cur => { const list = EINHEITEN.includes(cur) || !cur ? EINHEITEN : [cur, ...EINHEITEN]; return `<option value=""${cur ? '' : ' selected'}>–</option>` + list.map(u => `<option${u === cur ? ' selected' : ''}>${esc(u)}</option>`).join(''); };
   return `<div class="ingrows" data-order="ings">${rows.map((x, i) => x.head != null
     ? `<div class="catitem ingrow ishead" data-id="${i}"><input class="ing-h" data-i="${i}" value="${esc(x.head)}" placeholder="Zwischenüberschrift" aria-label="Zwischenüberschrift"><button class="iconbtn small" data-act="ingDel" data-i="${i}" aria-label="Zeile löschen">${I.x || '×'}</button><span class="draghandle" aria-label="Verschieben">${I.grip}</span></div>`
-    : `<div class="catitem ingrow" data-id="${i}"><input class="ing-q" data-i="${i}" value="${esc(x.q)}" inputmode="decimal" placeholder="0" aria-label="Menge"><select class="ing-u" data-i="${i}" aria-label="Einheit">${opts(x.u)}</select><input class="ing-n" data-i="${i}" value="${esc(x.n)}" placeholder="Lebensmittel" aria-label="Lebensmittel"><button class="iconbtn small" data-act="ingDel" data-i="${i}" aria-label="Zeile löschen">${I.x || '×'}</button><span class="draghandle" aria-label="Verschieben">${I.grip}</span></div>`).join('')}</div>
+    : `<div class="catitem ingrow" data-id="${i}"><input class="ing-q" data-i="${i}" value="${esc(x.q)}" inputmode="decimal" placeholder="0" aria-label="Menge"><select class="ing-u" data-i="${i}" aria-label="Einheit">${opts(x.u)}</select><span class="ingsp"></span><textarea class="ing-n" data-i="${i}" rows="1" placeholder="Lebensmittel, z. B. Mehl Type 405" aria-label="Lebensmittel">${esc(x.n)}</textarea><button class="iconbtn small" data-act="ingDel" data-i="${i}" aria-label="Zeile löschen">${I.x || '×'}</button><span class="draghandle" aria-label="Verschieben">${I.grip}</span></div>`).join('')}</div>
     <div class="ingadd"><button class="secondary" data-act="ingAdd">${I.plus} Zutat</button><button class="secondary" data-act="ingAddHead">${I.plus} Zwischenüberschrift</button></div>`;
 }
 function ingCollect() { // alle Zeilen aus dem Editor lesen
@@ -1090,7 +1090,7 @@ document.addEventListener('click', e => {
       fillRecipe(id, act === 'fillPdf' ? { usePdf: true } : { text }); break; }
     case 'ingMode': ingMode = el.dataset.m; lsSet('ingMode', ingMode); render(); break;
     case 'ingAdd': case 'ingAddHead': { const list = ingCollect(); commit({ t: 'setRecipe', id, patch: { ingredients: list.filter(Boolean) } }, true); render();
-      const box = $('.ingrows'); if (box) { const d = document.createElement('div'); d.innerHTML = act === 'ingAdd' ? ingEditor({ ingredients: ['§'] }) : ingEditor({ ingredients: ['§:'] }); const row = d.querySelector('.ingrow'); row.dataset.id = box.children.length; row.querySelectorAll('[data-i]').forEach(x => x.dataset.i = box.children.length); const nn = row.querySelector('.ing-n,.ing-h'); nn.value = ''; box.appendChild(row); nn.focus(); }
+      const box = $('.ingrows'); if (box) { const d = document.createElement('div'); d.innerHTML = act === 'ingAdd' ? ingEditor({ ingredients: ['§'] }) : ingEditor({ ingredients: ['§:'] }); const row = d.querySelector('.ingrow'); row.dataset.id = box.children.length; row.querySelectorAll('[data-i]').forEach(x => x.dataset.i = box.children.length); const nn = row.querySelector(act === 'ingAdd' ? '.ing-q' : '.ing-h'); row.querySelectorAll('.ing-n,.ing-h').forEach(x => x.value = ''); box.appendChild(row); nn.focus(); }
       break; }
     case 'ingDel': { const list = ingCollect(); list.splice(+el.dataset.i, 1); commit({ t: 'setRecipe', id, patch: { ingredients: list.filter(Boolean) } }); break; }
     case 'photoPaste': pastePhoto(id); break;
@@ -1296,7 +1296,7 @@ document.addEventListener('pointerup', endCatDrag); document.addEventListener('p
 
 /* Mehrere kopierte Zeilen in eine Zutat-Zeile einfügen → werden zu einzelnen Zeilen aufgeteilt */
 document.addEventListener('paste', e => {
-  const t = e.target; if (!t.matches || !t.matches('.ingrow input')) return;
+  const t = e.target; if (!t.matches || !t.matches('.ingrow input, .ingrow textarea')) return;
   const txt = (e.clipboardData || window.clipboardData).getData('text') || '';
   if (!/\n/.test(txt.trim())) return;
   e.preventDefault();
@@ -1307,3 +1307,9 @@ document.addEventListener('paste', e => {
   commit({ t: 'setRecipe', id: r.id, patch: { ingredients: list.filter(Boolean) } });
   toast(add.length + ' Zeilen übernommen');
 });
+
+/* Lebensmittel-Feld wächst mit dem Text; Enter springt zur nächsten Zeile statt Zeilenumbruch */
+const growIng = el => { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; };
+document.addEventListener('input', e => { if (e.target.matches && e.target.matches('.ing-n')) growIng(e.target); });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches && e.target.matches('.ing-n')) { e.preventDefault(); e.target.blur(); } });
+new MutationObserver(() => document.querySelectorAll('.ing-n').forEach(x => { if (!x.dataset.g) { x.dataset.g = 1; growIng(x); } })).observe(document.body, { childList: true, subtree: true });
