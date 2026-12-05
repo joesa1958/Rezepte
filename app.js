@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 10;
+const APP_VERSION = 11;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -669,7 +669,24 @@ function vEdit(id) {
       ${isNote(r) ? `<section class="group"><div class="grouphead"><span class="grouptitle">Text</span></div>
         <div class="card"><div class="field"><textarea data-f="notes" rows="14" placeholder="Text, Liste oder Tabelle – jede Zeile bleibt, wie du sie schreibst">${esc(r.notes || '')}</textarea></div>
         <div class="field"><label for="f-source">Quelle (Link oder Buch)</label><input id="f-source" data-f="source" value="${esc(r.source || '')}" placeholder="https://…" autocapitalize="off"></div></div></section>
-      <button class="secondary" data-act="toggleKind">In ein Rezept umwandeln</button>` : `
+      <button class="secondary" data-act="toggleKind">In ein Rezept umwandeln</button>
+      <section class="group"><div class="grouphead"><span class="grouptitle">Aus PDF oder Text ergänzen</span></div>
+        <div class="card">
+          ${r.pdf ? `<div class="field"><button class="secondary" data-act="fillPdf">${I.doc} Aus dem angehängten PDF auslesen</button></div>` : ''}
+          <div class="field"><label class="secondary filebtn">${I.doc} Aus einer PDF-Datei auslesen<input type="file" accept="application/pdf,.pdf" data-act="fillFile" hidden></label></div>
+          <div class="field"><textarea id="fill-text" rows="4" placeholder="Rezepttext von einer Webseite kopieren und hier einfügen"></textarea>
+          <button class="secondary" data-act="fillText" style="margin-top:6px">Aus dem Text übernehmen</button></div>
+          ${String(fillAsk || '').startsWith(id) ? `<div class="field"><span class="hint" style="padding:0;color:var(--danger)">Die vorhandenen Zutaten und Schritte werden dabei ersetzt. Zum Bestätigen noch einmal tippen.</span></div>` : `<span class="hint">${(r.ingredients.length || r.steps.length) ? 'Ersetzt die vorhandenen Zutaten und Schritte. Name, Foto und Notizen bleiben.' : 'Name, Foto und Notizen bleiben erhalten.'} Webseiten selbst kann die App nicht abrufen, deshalb den Text kopieren.</span>`}
+        </div></section>
+` : `
+      <section class="group"><div class="grouphead"><span class="grouptitle">Aus PDF oder Text ergänzen</span></div>
+        <div class="card">
+          ${r.pdf ? `<div class="field"><button class="secondary" data-act="fillPdf">${I.doc} Aus dem angehängten PDF auslesen</button></div>` : ''}
+          <div class="field"><label class="secondary filebtn">${I.doc} Aus einer PDF-Datei auslesen<input type="file" accept="application/pdf,.pdf" data-act="fillFile" hidden></label></div>
+          <div class="field"><textarea id="fill-text" rows="4" placeholder="Rezepttext von einer Webseite kopieren und hier einfügen"></textarea>
+          <button class="secondary" data-act="fillText" style="margin-top:6px">Aus dem Text übernehmen</button></div>
+          ${String(fillAsk || '').startsWith(id) ? `<div class="field"><span class="hint" style="padding:0;color:var(--danger)">Die vorhandenen Zutaten und Schritte werden dabei ersetzt. Zum Bestätigen noch einmal tippen.</span></div>` : `<span class="hint">${(r.ingredients.length || r.steps.length) ? 'Ersetzt die vorhandenen Zutaten und Schritte. Name, Foto und Notizen bleiben.' : 'Name, Foto und Notizen bleiben erhalten.'} Webseiten selbst kann die App nicht abrufen, deshalb den Text kopieren.</span>`}
+        </div></section>
       <section class="group"><div class="grouphead"><span class="grouptitle">Zutaten</span></div>
         <div class="card"><div class="field"><textarea data-f="ingredients" rows="8" placeholder="Eine Zutat pro Zeile, z. B.&#10;300 g gehacktes Rindfleisch&#10;1 weiße Zwiebel">${esc(r.ingredients.join('\n'))}</textarea>
         <span class="hint" style="padding:0">Eine Zutat pro Zeile, Menge vorne. Eine Zeile mit Doppelpunkt am Ende wird Zwischenüberschrift (z. B. „Für die Soße:“).</span></div></div></section>
@@ -869,7 +886,7 @@ function parseRecipeText(text, title) {
     if (!l) continue;
     const urls = l.match(/https?:\/\/\S+/g); if (urls) { urls.forEach(u => src.includes(u) || src.push(u)); l = l.replace(/https?:\/\/\S+/g, '').trim(); if (!l) continue; }
     if (JUNK_RE.test(l) || /^\d{1,2}:\d{2}( ?uhr)?$/i.test(l) || /^\d{1,2}\.\d{1,2}\.\d{2,4}$/.test(l)) continue;
-    if (!name) { if (/^zutaten\b/i.test(l)) { const ms = l.match(/(\d+)\s*(Personen|Portionen)/i); if (ms) serves = +ms[1]; mode = 'ing'; continue; } name = l.replace(/\s+[|–-]\s+.*$/, ''); continue; }
+    if (!name && mode === 'pre') { if (/^zutaten\b/i.test(l)) { const ms = l.match(/(\d+)\s*(Personen|Portionen)/i); if (ms) serves = +ms[1]; mode = 'ing'; continue; } name = l.replace(/\s+[|–-]\s+.*$/, ''); continue; }
     if (l.toLowerCase() === name.toLowerCase()) continue;
     const m = l.match(/(?:für|ergibt|ca\.?)?\s*(\d+)(?:\s*[-–]\s*\d+)?\s*(Personen|Portionen|Pers\.|Stück)\b/i) || l.match(/^(?:portionen|personen)\s*:?\s*(\d+)$/i);
     if (/^zutaten\b/i.test(l)) { if (m && !serves) serves = +m[1]; mode = 'ing'; continue; }
@@ -947,6 +964,32 @@ async function readPdf(file) {
 const safeName = s => String(s || 'Rezept').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Rezept';
 const clean1 = t => (t || '').replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').trim();
 
+/* Bestehendes Rezept aus PDF oder kopiertem Text ergänzen */
+let fillAsk = null;
+async function fillRecipe(id, { text, file, usePdf }) {
+  const r = view.recipes[id]; if (!r) return;
+  let parsed, links = [];
+  try {
+    if (usePdf || file) {
+      toast('PDF wird gelesen …');
+      let f = file;
+      if (!f) { const l = await dbxApi('files/get_temporary_link', { path: r.pdf }); f = new File([await (await fetch(l.link)).arrayBuffer()], 'rezept.pdf', { type: 'application/pdf' }); }
+      const res = await readPdf(f); parsed = parseRecipeText(res.text, ''); links = res.links || [];
+    } else parsed = parseRecipeText(text || '', '');
+  } catch (e) { toast('Text im PDF nicht lesbar'); return; }
+  links = [...(parsed.links || []), ...links].filter((x, i, a) => x && a.indexOf(x) === i);
+  if (!parsed.ingredients.length && !parsed.steps.length) { toast('Keine Zutaten oder Schritte erkannt'); return; }
+  const patch = { ingredients: parsed.ingredients, steps: parsed.steps, kind: '' };
+  if (!r.name && parsed.name) patch.name = parsed.name;
+  if (!r.serves && parsed.serves) patch.serves = parsed.serves;
+  if (!r.source && links[0]) patch.source = links[0];
+  const extra = [parsed.notes, ...links.filter(l => l !== (r.source || patch.source)).map(l => 'Link: ' + l)].filter(Boolean).join('\n');
+  if (extra) patch.notes = [r.notes, extra].filter(Boolean).join('\n');
+  commit({ t: 'setRecipe', id, patch }, true);
+  if (file && !r.pdf) await attachPdf(id, file);
+  fillAsk = null; importHint = id; render(); toast('Zutaten und Schritte übernommen – bitte kurz prüfen');
+  window.scrollTo(0, 0);
+}
 async function importRecipe({ text, file, link, catId }) {
   const id = uid();
   let parsed, cover = null, pdfLinks = [];
@@ -1007,6 +1050,11 @@ document.addEventListener('click', e => {
       if (rec.photo || rec.pdf) dbxApi('files/delete_v2', { path: `${PHOTO_DIR}/${id}` }).catch(() => {});
       location.hash = back; toast('Rezept gelöscht'); break;
     }
+    case 'fillPdf': case 'fillText': {
+      const rec = view.recipes[id], has = rec.ingredients.length || rec.steps.length, text = ($('#fill-text') || {}).value || '';
+      if (act === 'fillText' && !text.trim()) { toast('Erst Text einfügen'); break; }
+      if (has && fillAsk !== id + act) { fillAsk = id + act; toast('Ersetzt Zutaten und Schritte – zum Bestätigen noch einmal tippen'); break; }
+      fillRecipe(id, act === 'fillPdf' ? { usePdf: true } : { text }); break; }
     case 'photoPaste': pastePhoto(id); break;
     case 'pdfDel': { const old = view.recipes[id].pdf; commit({ t: 'setRecipe', id, patch: { pdf: '' } }); if (old) dbxApi('files/delete_v2', { path: old }).catch(() => {}); break; }
     case 'photoDel': { const old = view.recipes[id].photo; commit({ t: 'setRecipe', id, patch: { photo: '' } }); if (old) dbxApi('files/delete_v2', { path: old }).catch(() => {}); break; }
@@ -1065,6 +1113,7 @@ document.addEventListener('change', async e => {
     return;
   }
   if (t.matches('[data-act="photo"]') && t.files && t.files[0]) { await setPhoto(r.id, t.files[0]); return; }
+  if (t.matches('[data-act="fillFile"]') && t.files && t.files[0]) { await fillRecipe(r.id, { file: t.files[0] }); return; }
   if (t.matches('[data-act="pdfAttach"]') && t.files && t.files[0]) { await attachPdf(r.id, t.files[0]); return; }
   if (t.id === 'n-pdfraw' && t.files && t.files[0]) { const f = t.files[0], nid = uid();
     commit({ t: 'setRecipe', id: nid, patch: { kind: 'notiz', name: clean1(f.name.replace(/\.pdf$/i, '')) || 'Dokument', cat: ($('#n-cat') || {}).value || '', ingredients: [], steps: [] } }, true);
