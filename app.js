@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 7;
+const APP_VERSION = 8;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -553,6 +553,15 @@ function vCatEdit(id) { // Reihenfolge der Rezepte einer Kategorie per Griff
     </main>
   </div>`;
 }
+function noteHtml(text) { // Notiz: Zeilen „Name: Wert“ (ab 3 hintereinander) als Tabelle, Rest als Text
+  const KV = /^(.{2,90}?):\s+(\S.{0,24})$/, lines = String(text).split('\n'), out = [];
+  let buf = [], tab = [];
+  const flushText = () => { if (buf.length) { const t = buf.join('\n').replace(/^\n+|\n+$/g, ''); if (t) out.push(`<div class="para notes notetext">${linkify(t)}</div>`); buf = []; } };
+  const flushTab = () => { if (tab.length >= 3) { flushText(); out.push(`<div class="ntable">${tab.map(([k, v]) => `<div class="nrow"><span class="nk">${esc(k)}</span><span class="nv">${esc(v)}</span></div>`).join('')}</div>`); } else buf.push(...tab.map(x => x[2])); tab = []; };
+  for (const l of lines) { const m = l.trim().match(KV); if (m && !/^(https?|www)/i.test(m[2])) tab.push([m[1], m[2], l]); else { flushTab(); buf.push(l); } }
+  flushTab(); flushText();
+  return out.join('');
+}
 function vRecipe(id) {
   const r = view.recipes[id], c = cat(r.cat), k = factor(r), n = servings[id] || r.serves;
   const src = photoSrc(r.photo), [bg, fg] = catColor(r.cat);
@@ -566,7 +575,7 @@ function vRecipe(id) {
     </div>
     <main class="content">
       <h1 class="rtitle">${esc(r.name || 'Ohne Namen')}</h1>
-      ${note ? `${r.notes ? `<div class="card"><div class="para notes notetext">${linkify(r.notes)}</div></div>` : `<div class="card"><div class="empty">Diese Notiz ist noch leer. Über den Stift oben schreibst du den Text.</div></div>`}` : ''}
+      ${note ? `${r.notes ? `<div class="card">${noteHtml(r.notes)}</div>` : `<div class="card"><div class="empty">Diese Notiz ist noch leer. Über den Stift oben schreibst du den Text.</div></div>`}` : ''}
       ${!note && r.serves ? `<div class="stepper"><span>Personen</span><div class="stepbtns">
         <button data-act="serves" data-d="-1" aria-label="Weniger" ${n <= 1 ? 'disabled' : ''}>−</button><b>${n}</b><button data-act="serves" data-d="1" aria-label="Mehr">+</button></div></div>
         ${k !== 1 ? `<div class="hint" style="margin-top:-8px">Mengen für ${n} statt ${r.serves} Personen umgerechnet · <button class="textbtn small" data-act="servesReset">zurück auf ${r.serves}</button></div>` : ''}` : ''}
