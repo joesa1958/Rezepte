@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 4;
+const APP_VERSION = 5;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -422,7 +422,9 @@ let search = '';
 function recipeRow(r, sub) {
   return `<a class="row rrow" href="#/rezept/${encodeURIComponent(r.id)}">${thumb(r)}<span class="listtext"><span class="listname">${esc(r.name || 'Ohne Namen')}</span><span class="liststat">${esc(sub)}</span></span><span class="chev">${I.chev}</span></a>`;
 }
+const isNote = r => r && r.kind === 'notiz';
 const recipeSub = r => {
+  if (isNote(r)) { const first = (r.notes || '').split('\n').map(x => x.trim()).find(Boolean); return 'Notiz' + (first ? ' · ' + first.slice(0, 40) : ''); }
   if (!r.ingredients.length && !r.steps.length) return r.source ? 'nur Link · noch ergänzen' : 'noch leer';
   return [r.serves ? `für ${r.serves} Personen` : '', r.ingredients.filter(t => !ingParts(t).head).length + ' Zutaten'].filter(Boolean).join(' · ');
 };
@@ -430,7 +432,7 @@ function searchHtml() {
   const q = norm(search).trim(); if (!q) return '';
   const words = q.split(/\s+/);
   const hits = Object.values(view.recipes).map(r => {
-    const name = norm(r.name), ing = norm(r.ingredients.join(' '));
+    const name = norm(r.name), ing = norm(r.ingredients.join(' ') + ' ' + (r.notes || ''));
     if (!words.every(w => name.includes(w) || ing.includes(w))) return null;
     return { r, score: words.filter(w => name.includes(w)).length };
   }).filter(Boolean).sort((a, b) => b.score - a.score || a.r.name.localeCompare(b.r.name, 'de'));
@@ -473,49 +475,55 @@ function vCat(id) {
 function vRecipe(id) {
   const r = view.recipes[id], c = cat(r.cat), k = factor(r), n = servings[id] || r.serves;
   const src = photoSrc(r.photo), [bg, fg] = catColor(r.cat);
-  const steps = r.steps.filter(s => s.trim());
+  const steps = r.steps.filter(s => s.trim()), note = isNote(r);
   return `<div class="screen">
-    <div class="rhero ${src ? '' : 'nophoto'}" style="${src ? `background-image:url('${esc(src)}')` : `background:${bg};color:${fg}`}">
+    ${src && bigPhoto === id ? `<div class="bigphoto" data-act="photoClose"><img src="${esc(src)}" alt=""><span class="bigclose">Schließen</span></div>` : ''}
+    <div class="rhero ${src ? 'zoomable' : 'nophoto'}" ${src ? 'data-act="photoBig"' : ''} style="${src ? `background-image:url('${esc(src)}')` : `background:${bg};color:${fg}`}">
       ${src ? '' : `<span class="rheroicon">${katSvg(symName(cat(r.cat)), 44)}</span>`}
       <div class="rherobar"><a class="pill" href="#/kategorie/${encodeURIComponent(c ? c.id : '')}">${I.back}${esc(c ? c.name : 'Rezepte')}</a>
-        <a class="pill round" href="#/rezept/${encodeURIComponent(id)}/bearbeiten" aria-label="Rezept bearbeiten">${I.pen}</a></div>
+        <a class="pill round" href="#/rezept/${encodeURIComponent(id)}/bearbeiten" aria-label="${note ? 'Notiz' : 'Rezept'} bearbeiten">${I.pen}</a></div>
     </div>
     <main class="content">
       <h1 class="rtitle">${esc(r.name || 'Ohne Namen')}</h1>
-      ${r.serves ? `<div class="stepper"><span>Personen</span><div class="stepbtns">
+      ${note ? `${r.notes ? `<div class="card"><div class="para notes notetext">${linkify(r.notes)}</div></div>` : `<div class="card"><div class="empty">Diese Notiz ist noch leer. Über den Stift oben schreibst du den Text.</div></div>`}` : ''}
+      ${!note && r.serves ? `<div class="stepper"><span>Personen</span><div class="stepbtns">
         <button data-act="serves" data-d="-1" aria-label="Weniger" ${n <= 1 ? 'disabled' : ''}>−</button><b>${n}</b><button data-act="serves" data-d="1" aria-label="Mehr">+</button></div></div>
         ${k !== 1 ? `<div class="hint" style="margin-top:-8px">Mengen für ${n} statt ${r.serves} Personen umgerechnet · <button class="textbtn small" data-act="servesReset">zurück auf ${r.serves}</button></div>` : ''}` : ''}
-      ${r.ingredients.length || steps.length ? `<a class="primary" href="#/rezept/${encodeURIComponent(id)}/kochen">${I.pot} Jetzt kochen</a>` : ''}
+      ${!note && (r.ingredients.length || steps.length) ? `<a class="primary" href="#/rezept/${encodeURIComponent(id)}/kochen">${I.pot} Jetzt kochen</a>` : ''}
       ${r.ingredients.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">Zutaten</span></div>
         <ul class="card inglist">${r.ingredients.map(t => ingHtml(t, k)).join('')}</ul></section>` : ''}
       ${steps.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">Zubereitung</span></div>
         <ol class="card steplist">${steps.map((s, i) => `<li><span class="stepn">${i + 1}</span><span class="steptext">${linkify(s)}</span></li>`).join('')}</ol></section>` : ''}
-      ${r.notes ? `<section class="group"><div class="grouphead"><span class="grouptitle">Notizen</span></div><div class="card"><div class="para notes">${linkify(r.notes)}</div></div></section>` : ''}
+      ${!note && r.notes ? `<section class="group"><div class="grouphead"><span class="grouptitle">Notizen</span></div><div class="card"><div class="para notes">${linkify(r.notes)}</div></div></section>` : ''}
       ${r.pdf ? `<section class="group"><div class="grouphead"><span class="grouptitle">Original</span></div><div class="card">${photoSrc(r.pdf) ? `<a class="row" href="${esc(photoSrc(r.pdf))}" target="_blank" rel="noopener">${I.doc}<span class="label">Original-PDF öffnen</span><span class="chev">${I.chev}</span></a>` : `<div class="row">${I.doc}<span class="label" style="color:var(--muted)">Original-PDF wird geladen …</span></div>`}</div></section>` : ''}
       ${r.source ? `<section class="group"><div class="grouphead"><span class="grouptitle">Quelle</span></div><div class="card"><a class="row" href="${esc(linkHref(r.source))}" target="_blank" rel="noopener">${I.link}<span class="label">${esc(/^(https?:|www\.)/i.test(r.source) ? linkShort(r.source) : r.source)}</span><span class="chev">${I.chev}</span></a></div></section>` : ''}
-      ${!r.ingredients.length && !steps.length ? `<div class="card"><div class="empty">Dieses Rezept ist noch leer. Über den Stift oben trägst du Zutaten und Zubereitung ein.</div></div>` : ''}
+      ${!note && !r.ingredients.length && !steps.length ? `<div class="card"><div class="empty">Dieses Rezept ist noch leer. Über den Stift oben trägst du Zutaten und Zubereitung ein.</div></div>` : ''}
       ${r.cooked ? `<p class="hint">Zuletzt gekocht am ${fmtDate(r.cooked)}</p>` : ''}
     </main>
   </div>`;
 }
-let delAsk = null;
+let delAsk = null, bigPhoto = null;
 function vEdit(id) {
   const r = view.recipes[id];
   const opts = view.cats.map(c => `<option value="${esc(c.id)}" ${c.id === r.cat ? 'selected' : ''}>${esc(c.name)}</option>`).join('') + (cat(r.cat) ? '' : '<option value="" selected>Ohne Kategorie</option>');
   const src = photoSrc(r.photo);
   return `<div class="screen">
-    <header class="top">${topBar('', '', `<a class="textbtn strong" href="#/rezept/${encodeURIComponent(id)}">Fertig</a>`)}<h1>Rezept bearbeiten</h1></header>
+    <header class="top">${topBar('', '', `<a class="textbtn strong" href="#/rezept/${encodeURIComponent(id)}">Fertig</a>`)}<h1>${isNote(r) ? 'Notiz' : 'Rezept'} bearbeiten</h1></header>
     <main class="content">
       ${importHint === id ? `<div class="card importhint"><div class="para">Bitte kurz prüfen: Stehen Zutaten und Schritte an der richtigen Stelle? Du kannst hier alles ändern. Mit „Fertig“ ist das Rezept gespeichert.</div></div>` : ''}
       <div class="card">
         <div class="field"><label for="f-name">Name</label><input id="f-name" data-f="name" value="${esc(r.name)}" placeholder="z. B. Ofenfrikadellen"></div>
         <div class="field"><label for="f-cat">Kategorie</label><select id="f-cat" data-f="cat">${opts}</select></div>
-        <div class="field"><label for="f-serves">Für wie viele Personen?</label><input id="f-serves" data-f="serves" type="number" inputmode="numeric" min="1" max="99" value="${esc(r.serves || '')}" placeholder="leer lassen, wenn es nicht passt"></div>
+        ${isNote(r) ? '' : `<div class="field"><label for="f-serves">Für wie viele Personen?</label><input id="f-serves" data-f="serves" type="number" inputmode="numeric" min="1" max="99" value="${esc(r.serves || '')}" placeholder="leer lassen, wenn es nicht passt"></div>`}
         <div class="field"><label>Foto</label>
           <div class="photorow">${src ? `<span class="thumb big" style="background-image:url('${esc(src)}')"></span>` : ''}
           <label class="secondary filebtn">${I.camera} ${r.photo ? 'Foto ändern' : 'Foto hinzufügen'}<input type="file" accept="image/*" data-act="photo" hidden></label>
           ${r.photo ? `<button class="textbtn small" data-act="photoDel" style="color:var(--danger)">Entfernen</button>` : ''}</div></div>
       </div>
+      ${isNote(r) ? `<section class="group"><div class="grouphead"><span class="grouptitle">Text</span></div>
+        <div class="card"><div class="field"><textarea data-f="notes" rows="14" placeholder="Text, Liste oder Tabelle – jede Zeile bleibt, wie du sie schreibst">${esc(r.notes || '')}</textarea></div>
+        <div class="field"><label for="f-source">Quelle (Link oder Buch)</label><input id="f-source" data-f="source" value="${esc(r.source || '')}" placeholder="https://…" autocapitalize="off"></div></div></section>
+      <button class="secondary" data-act="toggleKind">In ein Rezept umwandeln</button>` : `
       <section class="group"><div class="grouphead"><span class="grouptitle">Zutaten</span></div>
         <div class="card"><div class="field"><textarea data-f="ingredients" rows="8" placeholder="Eine Zutat pro Zeile, z. B.&#10;300 g gehacktes Rindfleisch&#10;1 weiße Zwiebel">${esc(r.ingredients.join('\n'))}</textarea>
         <span class="hint" style="padding:0">Eine Zutat pro Zeile, Menge vorne. Eine Zeile mit Doppelpunkt am Ende wird Zwischenüberschrift (z. B. „Für die Soße:“).</span></div></div></section>
@@ -525,7 +533,8 @@ function vEdit(id) {
       <section class="group"><div class="grouphead"><span class="grouptitle">Notizen und Quelle</span></div>
         <div class="card"><div class="field"><label for="f-notes">Notizen</label><textarea id="f-notes" data-f="notes" rows="3" placeholder="Tipps, Varianten, was beim letzten Mal anders war">${esc(r.notes || '')}</textarea></div>
         <div class="field"><label for="f-source">Quelle (Link oder Buch)</label><input id="f-source" data-f="source" value="${esc(r.source || '')}" placeholder="https://… oder „Kochbuch S. 42“" autocapitalize="off"></div></div></section>
-      <button class="secondary danger" data-act="delRecipe">${delAsk === id ? 'Wirklich löschen? Noch einmal tippen' : 'Rezept löschen'}</button>
+      <button class="secondary" data-act="toggleKind">In eine Notiz umwandeln (ohne Zutaten und Schritte)</button>`}
+      <button class="secondary danger" data-act="delRecipe">${delAsk === id ? 'Wirklich löschen? Noch einmal tippen' : (isNote(r) ? 'Notiz löschen' : 'Rezept löschen')}</button>
     </main>
   </div>`;
 }
@@ -691,7 +700,8 @@ function vNew(catId) {
           <div class="field"><label for="n-link">Link zur Seite (wenn vorhanden)</label><input id="n-link" type="url" placeholder="https://…" autocapitalize="off" autocomplete="off"></div>
           <div class="field"><button class="primary" data-act="importText">Rezept erkennen</button></div>
         </div></section>
-      <section class="group"><div class="card"><div class="field"><button class="secondary" data-act="newEmpty">Leer anfangen und selbst eintippen</button></div></div></section>`}
+      <section class="group"><div class="card"><div class="field"><button class="secondary" data-act="newEmpty">Leer anfangen und selbst eintippen</button></div>
+        <div class="field"><button class="secondary" data-act="newNote">Notiz oder Liste anlegen (ohne Rezept)</button></div></div></section>`}
     </main>
   </div>`;
 }
@@ -829,6 +839,10 @@ document.addEventListener('click', e => {
     case 'refresh': e.preventDefault(); sync(true); checkUpdate(); break;
     case 'logout': if (el.dataset.ask) logout(); else { el.dataset.ask = '1'; el.textContent = 'Wirklich abmelden?'; } break;
     case 'newRecipe': newRecipe(el.dataset.cat); break;
+    case 'newNote': { const nid = uid(); commit({ t: 'setRecipe', id: nid, patch: { kind: 'notiz', name: '', cat: ($('#n-cat') || {}).value || '', ingredients: [], steps: [] } }, true); lastEdit = nid; location.hash = '#/rezept/' + nid + '/bearbeiten'; setTimeout(() => { const n = $('#f-name'); if (n) n.focus(); }, 80); break; }
+    case 'toggleKind': { const rec = view.recipes[id]; commit({ t: 'setRecipe', id, patch: { kind: isNote(rec) ? '' : 'notiz' } }); break; }
+    case 'photoBig': if (e.target.closest('.pill')) break; bigPhoto = id; render(); break;
+    case 'photoClose': bigPhoto = null; render(); break;
     case 'newEmpty': newRecipe(($('#n-cat') || {}).value || ''); break;
     case 'importText': {
       const text = ($('#n-text') || {}).value || '', link = ($('#n-link') || {}).value || '';
@@ -951,7 +965,7 @@ async function boot() {
 }
 let lastEdit = null;
 window.addEventListener('hashchange', () => {
-  delAsk = null; catDel = null; catPick = null; if (route().v !== 'edit') importHint = null; if (route().v !== 'new') importBusy = ''; if (route().v !== 'home') search = '';
+  delAsk = null; catDel = null; catPick = null; bigPhoto = null; if (route().v !== 'edit') importHint = null; if (route().v !== 'new') importBusy = ''; if (route().v !== 'home') search = '';
   const r = route();
   if (lastEdit && !(r.v === 'edit' && r.id === lastEdit)) { // neues Rezept ohne Inhalt wieder verwerfen
     const x = view.recipes[lastEdit];

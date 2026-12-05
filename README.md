@@ -33,6 +33,7 @@ Ohne Dropbox-Verbindung zeigt die Seite nur „Verbindung zur Dropbox herstellen
 - `color`: grau, gruen, petrol, blau, violett, rosa, rot, orange, gelb
 - Zutaten: eine pro Eintrag, Menge vorne; ein Eintrag mit Doppelpunkt am Ende ist eine Zwischenüberschrift
 - `photo`: Pfad im App-Ordner, z. B. `/rezepte/<id>/foto-xyz.jpg`
+- `kind`: "notiz" = Notiz oder Liste ohne Rezeptstruktur (Text steht in `notes`)
 - `pdf`: Original-PDF eines importierten Rezepts, z. B. `/rezepte/<id>/Name.pdf`
 - `icon` (Kategorie): Name eines Symbols aus `KAT_SYMBOLE` in app.js; fehlt es, gilt das Standard-Symbol
 - Import (Neues Rezept › PDF oder Text): `parseRecipeText` und `readPdf` in app.js; pdf.js liegt in `lib/`

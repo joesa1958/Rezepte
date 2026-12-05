@@ -527,3 +527,8 @@ textarea.tnotesview:focus { background: var(--bg); border-radius: 8px; box-shado
 .catitem.dragging { transition: none; z-index: 5; box-shadow: 0 8px 24px rgba(0,0,0,.15); border-radius: 12px; }
 .draghandle { flex: none; width: 40px; height: 44px; display: grid; place-items: center; color: var(--muted, #8a8a85); touch-action: none; cursor: grab; }
 .catrow .minus { margin-right: 2px; }
+.notetext { white-space: pre-line; font-size: 17px; line-height: 1.5; user-select: text; -webkit-user-select: text; }
+.rhero.zoomable { cursor: zoom-in; }
+.bigphoto { position: fixed; inset: 0; z-index: 50; background: #000; overflow: auto; -webkit-overflow-scrolling: touch; display: flex; align-items: flex-start; justify-content: center; }
+.bigphoto img { width: 100%; height: auto; margin: auto 0; touch-action: pinch-zoom; }
+.bigclose { position: fixed; top: calc(var(--safe-top, 0px) + 12px); right: 12px; background: rgba(255,255,255,.9); color: #000; border-radius: 18px; padding: 8px 14px; font-weight: 600; font-size: 15px; }
