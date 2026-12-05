@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 9;
+const APP_VERSION = 10;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -67,11 +67,36 @@ const KAT_SYMBOLE = {
   pizza: ['Pizza', '<path d="M12 21 3.5 6.5c5-3 12-3 17 0z"/><path d="M4.8 8.7c4.6-2.4 9.8-2.4 14.4 0"/><circle cx="11" cy="11.5" r="1.1"/><circle cx="14.2" cy="14" r="1.1"/>'],
   apfel: ['Apfel', '<path d="M12 7.5c-2-1.5-7-1-7 4.5S8.5 21 10 21c1 0 1.2-.5 2-.5s1 .5 2 .5c1.5 0 5-4 5-9S14 6 12 7.5z"/><path d="M12 7.5c0-2 1-3.5 3-4.2"/>'],
   tasse: ['Tasse', '<path d="M4 9h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM17 11h1.5a2.5 2.5 0 0 1 0 5H17M8 3.5c-.6 1 .6 2 0 3M12 3.5c-.6 1 .6 2 0 3"/>'],
-  herz: ['Herz', '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>']
+  herz: ['Herz', '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>'],
+  kartoffel: ['Kartoffel', '<path d="M6 8.5c2-4 9-5 12-2s2 9-2 11.5S5 20 4.5 15.5 5 10 6 8.5z"/><path d="M9.5 10h.01M14 9.5h.01M12.5 14h.01M16 13.5h.01" stroke-width="2.4"/>'],
+  keule: ['Geflügel', '<path d="M14.5 13.5c-2.5 2.5-7 2.3-8.8.5S3.7 7.7 6.2 5.2 13 2.7 14.8 4.5s2.2 6.5-.3 9zM14.2 13.2l3 3"/><circle cx="18.9" cy="16.4" r="1.4"/><circle cx="16.4" cy="18.9" r="1.4"/>'],
+  steak: ['Fleisch', '<path d="M5 9c1-4 7-6 11-4s5 7 2 10-4 5-8 5-7-2-6-5c.5-1.5 2-2 1-6z"/><circle cx="14" cy="10" r="2"/>'],
+  kelle: ['Soße', '<path d="M19 3l-7 10"/><path d="M3.5 13h12a6 6 0 0 1-12 0z"/>'],
+  buch: ['Buch', '<path d="M4 5.5C6.5 4 9.5 4 12 6c2.5-2 5.5-2 8-.5V19c-2.5-1.5-5.5-1.5-8 .5-2.5-2-5.5-2-8-.5zM12 6v13.5"/>'],
+  salat: ['Salat', '<path d="M3 12h18a9 9 0 0 1-18 0z"/><path d="M8 12c-1-3 1-6 4-6.5M12.5 12c0-3 2-5.5 5-5.5-.5 3-2 5-3.5 5.5M7 9.5C5 9 4 7.5 4 6c2 0 3.5 1 4 2.5"/>'],
+  ei: ['Ei', '<path d="M12 3c3.5 0 6.5 5.5 6.5 10a6.5 6.5 0 0 1-13 0C5.5 8.5 8.5 3 12 3z"/>'],
+  kaese: ['Käse', '<path d="M3 11.5 16 5l5 4v9H3zM3 11.5h18"/><circle cx="9" cy="15" r="1.3"/><circle cx="15" cy="15.2" r="1"/>'],
+  pfanne: ['Pfanne', '<circle cx="9.5" cy="13" r="6.5"/><path d="M16 13h6"/>'],
+  grill: ['Grill', '<path d="M4 9h16a8 8 0 0 1-16 0zM7.5 21l2-4.2M16.5 21l-2-4.2"/><path d="M9 6c0-1 1-1.5 1-2.5M14 6c0-1 1-1.5 1-2.5"/>'],
+  reis: ['Reisschale', '<path d="M3 12h18a9 9 0 0 1-18 0zM7.5 12c0-2 2-3.5 4.5-3.5s4.5 1.5 4.5 3.5M14 3l5 6M17.5 2l3.5 5"/>'],
+  torte: ['Torte', '<path d="M4 12h16v8H4zM4 15.5c2 1 4 1 5.3 0s2.7-1 4 0 3.7 1 5.3 0M12 12V9"/><path d="M12 8.5c-.8-.5-1-1.6 0-3 1 1.4.8 2.5 0 3z"/>'],
+  keks: ['Plätzchen', '<circle cx="12" cy="12" r="8.5"/><path d="M9 9h.01M14.5 8.5h.01M15.5 14h.01M10 15h.01M12.5 11.8h.01" stroke-width="2.6"/>'],
+  zitrone: ['Zitrone', '<ellipse cx="12" cy="12" rx="8" ry="5.8" transform="rotate(-35 12 12)"/><path d="M17.8 5.8 19.5 4M6.2 18.2 4.5 20"/>'],
+  pilz: ['Pilz', '<path d="M3.5 12a8.5 8.5 0 0 1 17 0zM9.5 12v6a2.5 2.5 0 0 0 5 0v-6"/>'],
+  chili: ['Chili', '<path d="M7 20c6 0 12-5 12-12-2 0-2.5 2-4 4s-4 3.5-8 4.5c-1.5.4-1.5 3.5 0 3.5z"/><path d="M19 8c0-2-1-3.5-2.5-4"/>'],
+  wein: ['Weinglas', '<path d="M7 3h10c0 5-2 8.5-5 8.5S7 8 7 3zM12 11.5V20M8 20h8M7.3 6.5h9.4"/>']
 };
 const KAT_SYMBOL_NAMEN = Object.keys(KAT_SYMBOLE);
 const STANDARD_SYMBOL = { essentials: 'streuer', grundlagen: 'besen', hauptgerichte: 'teller', 'ohne-fleisch': 'blatt', beilagen: 'karotte', backen: 'muffin', brotbacken: 'aehre', brot: 'brot', einkochen: 'glas', nudeln: 'nudeln', nachtisch: 'eis' };
-const symName = c => (c && (KAT_SYMBOLE[c.icon] ? c.icon : STANDARD_SYMBOL[c.id])) || 'topf';
+const SYMBOL_RATEN = [ // Symbol nach dem Kategorienamen, solange keins ausgewählt ist
+  [/ohne fleisch|vegetar|vegan/, 'blatt'], [/kartoffel/, 'kartoffel'], [/geflügel|hähnchen|huhn|ente|gans|pute/, 'keule'], [/fisch|meeres|lachs/, 'fisch'],
+  [/soß|sauce|soss|dip/, 'kelle'], [/kurs|unterlag|wissen|tipp|anleitung|buch/, 'buch'], [/fleisch|steak|rind|schwein|braten|wild/, 'steak'],
+  [/salat/, 'salat'], [/suppe|eintopf/, 'suppe'], [/pizza|flammkuchen/, 'pizza'], [/kuchen|torte/, 'torte'], [/plätzchen|keks|weihnacht/, 'keks'],
+  [/getränk|drink|cocktail|wein|likör/, 'wein'], [/frühstück|\beier?\b/, 'ei'], [/grill|bbq/, 'grill'], [/käse/, 'kaese'], [/asia|reis|wok/, 'reis'],
+  [/gemüse|beilage/, 'karotte'], [/dessert|nachtisch|eis/, 'eis'], [/brot/, 'brot'], [/back/, 'muffin'], [/obst|frucht/, 'apfel'], [/pilz/, 'pilz'],
+  [/scharf|chili/, 'chili'], [/pfanne/, 'pfanne'], [/kaffee|tee/, 'tasse'], [/gewürz/, 'streuer'], [/nudel|pasta/, 'nudeln'], [/einkoch|marmelade/, 'glas']
+];
+const symName = c => (c && (KAT_SYMBOLE[c.icon] ? c.icon : STANDARD_SYMBOL[c.id] || (SYMBOL_RATEN.find(([re]) => re.test((c.name || '').toLowerCase())) || [])[1])) || 'topf';
 const katSvg = (name, size = 22) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${(KAT_SYMBOLE[name] || KAT_SYMBOLE.topf)[1]}</svg>`;
 
 /* Farben wie in der Reisen-App: [heller Hintergrund, Farbe, dunkel] */
@@ -555,6 +580,17 @@ function vCatEdit(id) { // Reihenfolge der Rezepte einer Kategorie per Griff
 }
 const pdfName = p => decodeURIComponent(String(p || '').split('/').pop()).replace(/\.pdf$/i, '');
 const pdfCard = r => `<div class="card">${photoSrc(r.pdf) ? `<a class="row" href="${esc(photoSrc(r.pdf))}" target="_blank" rel="noopener">${I.doc}<span class="listtext"><span class="listname">PDF öffnen</span><span class="liststat">${esc(pdfName(r.pdf))}</span></span><span class="chev">${I.chev}</span></a>` : `<div class="row">${I.doc}<span class="label" style="color:var(--muted)">PDF wird geladen …</span></div>`}</div>`;
+/* Foto aus der Zwischenablage (z. B. auf einer Webseite kopiert); das iPhone fragt mit „Einsetzen“ nach */
+async function pastePhoto(id) {
+  if (!navigator.clipboard || !navigator.clipboard.read) { toast('Einfügen geht in diesem Browser nicht – bitte „Foto hinzufügen“ nutzen'); return; }
+  try {
+    for (const item of await navigator.clipboard.read()) {
+      const type = item.types.find(t => t.startsWith('image/'));
+      if (type) { const blob = await item.getType(type); await setPhoto(id, new File([blob], 'foto.' + (type.split('/')[1] || 'png').replace('jpeg', 'jpg'), { type })); return; }
+    }
+    toast('In der Zwischenablage ist kein Bild – erst ein Bild kopieren');
+  } catch (e) { toast('Kein Bild eingefügt'); }
+}
 async function attachPdf(id, file) { // PDF unverändert ablegen, nichts auslesen
   const old = (view.recipes[id] || {}).pdf;
   toast('PDF wird gespeichert …');
@@ -622,6 +658,7 @@ function vEdit(id) {
         <div class="field"><label>Foto</label>
           <div class="photorow">${src ? `<span class="thumb big" style="background-image:url('${esc(src)}')"></span>` : ''}
           <label class="secondary filebtn">${I.camera} ${r.photo ? 'Foto ändern' : 'Foto hinzufügen'}<input type="file" accept="image/*" data-act="photo" hidden></label>
+          <button class="secondary" data-act="photoPaste">Kopiertes Bild einfügen</button>
           ${r.photo ? `<button class="textbtn small" data-act="photoDel" style="color:var(--danger)">Entfernen</button>` : ''}</div></div>
         <div class="field"><label>Dokument (PDF, beliebig viele Seiten)</label>
           ${r.pdf ? `<span class="hint" style="padding:0 0 6px">${I.doc} ${esc(pdfName(r.pdf))}</span>` : ''}
@@ -970,6 +1007,7 @@ document.addEventListener('click', e => {
       if (rec.photo || rec.pdf) dbxApi('files/delete_v2', { path: `${PHOTO_DIR}/${id}` }).catch(() => {});
       location.hash = back; toast('Rezept gelöscht'); break;
     }
+    case 'photoPaste': pastePhoto(id); break;
     case 'pdfDel': { const old = view.recipes[id].pdf; commit({ t: 'setRecipe', id, patch: { pdf: '' } }); if (old) dbxApi('files/delete_v2', { path: old }).catch(() => {}); break; }
     case 'photoDel': { const old = view.recipes[id].photo; commit({ t: 'setRecipe', id, patch: { photo: '' } }); if (old) dbxApi('files/delete_v2', { path: old }).catch(() => {}); break; }
     case 'catColor': { const c = cat(el.dataset.c), i = FARB_NAMEN.indexOf(c.color); commit({ t: 'setCat', id: c.id, patch: { color: FARB_NAMEN[(i + 1) % FARB_NAMEN.length] } }); break; }
