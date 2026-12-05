@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 8;
+const APP_VERSION = 9;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -553,6 +553,19 @@ function vCatEdit(id) { // Reihenfolge der Rezepte einer Kategorie per Griff
     </main>
   </div>`;
 }
+const pdfName = p => decodeURIComponent(String(p || '').split('/').pop()).replace(/\.pdf$/i, '');
+const pdfCard = r => `<div class="card">${photoSrc(r.pdf) ? `<a class="row" href="${esc(photoSrc(r.pdf))}" target="_blank" rel="noopener">${I.doc}<span class="listtext"><span class="listname">PDF öffnen</span><span class="liststat">${esc(pdfName(r.pdf))}</span></span><span class="chev">${I.chev}</span></a>` : `<div class="row">${I.doc}<span class="label" style="color:var(--muted)">PDF wird geladen …</span></div>`}</div>`;
+async function attachPdf(id, file) { // PDF unverändert ablegen, nichts auslesen
+  const old = (view.recipes[id] || {}).pdf;
+  toast('PDF wird gespeichert …');
+  try {
+    const meta = await dbxPutFile(`${PHOTO_DIR}/${id}/${safeName(clean1(file.name.replace(/\.pdf$/i, '')) || 'Dokument')}.pdf`, new Blob([await file.arrayBuffer()], { type: 'application/pdf' }));
+    const path = meta.path_display || meta.path_lower;
+    commit({ t: 'setRecipe', id, patch: { pdf: path } }, true);
+    if (old && old.toLowerCase() !== path.toLowerCase()) dbxApi('files/delete_v2', { path: old }).catch(() => {});
+    toast('PDF gespeichert'); render();
+  } catch (e) { toast('PDF konnte nicht gespeichert werden: ' + (e.message || '')); }
+}
 function noteHtml(text) { // Notiz: Zeilen „Name: Wert“ (ab 3 hintereinander) als Tabelle, Rest als Text
   const KV = /^(.{2,90}?):\s+(\S.{0,24})$/, lines = String(text).split('\n'), out = [];
   let buf = [], tab = [];
@@ -575,7 +588,8 @@ function vRecipe(id) {
     </div>
     <main class="content">
       <h1 class="rtitle">${esc(r.name || 'Ohne Namen')}</h1>
-      ${note ? `${r.notes ? `<div class="card">${noteHtml(r.notes)}</div>` : `<div class="card"><div class="empty">Diese Notiz ist noch leer. Über den Stift oben schreibst du den Text.</div></div>`}` : ''}
+      ${note && r.pdf ? pdfCard(r) : ''}
+      ${note ? `${r.notes ? `<div class="card">${noteHtml(r.notes)}</div>` : r.pdf ? '' : `<div class="card"><div class="empty">Diese Notiz ist noch leer. Über den Stift oben schreibst du den Text.</div></div>`}` : ''}
       ${!note && r.serves ? `<div class="stepper"><span>Personen</span><div class="stepbtns">
         <button data-act="serves" data-d="-1" aria-label="Weniger" ${n <= 1 ? 'disabled' : ''}>−</button><b>${n}</b><button data-act="serves" data-d="1" aria-label="Mehr">+</button></div></div>
         ${k !== 1 ? `<div class="hint" style="margin-top:-8px">Mengen für ${n} statt ${r.serves} Personen umgerechnet · <button class="textbtn small" data-act="servesReset">zurück auf ${r.serves}</button></div>` : ''}` : ''}
@@ -585,7 +599,7 @@ function vRecipe(id) {
       ${steps.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">Zubereitung</span></div>
         ${preheatHtml(steps)}<ol class="card steplist">${(gl => steps.map((s, i) => { const g = gl[i]; return `<li class="${g ? 'garstep' : ''}"><span class="stepn">${i + 1}</span><span class="stepbody">${g ? garHtml(g) : ''}<span class="steptext">${linkify(s)}</span></span></li>`; }).join(''))(garList(steps))}</ol></section>` : ''}
       ${!note && r.notes ? `<section class="group"><div class="grouphead"><span class="grouptitle">Notizen</span></div><div class="card"><div class="para notes">${linkify(r.notes)}</div></div></section>` : ''}
-      ${r.pdf ? `<section class="group"><div class="grouphead"><span class="grouptitle">Original</span></div><div class="card">${photoSrc(r.pdf) ? `<a class="row" href="${esc(photoSrc(r.pdf))}" target="_blank" rel="noopener">${I.doc}<span class="label">Original-PDF öffnen</span><span class="chev">${I.chev}</span></a>` : `<div class="row">${I.doc}<span class="label" style="color:var(--muted)">Original-PDF wird geladen …</span></div>`}</div></section>` : ''}
+      ${r.pdf && !note ? `<section class="group"><div class="grouphead"><span class="grouptitle">Original</span></div>${pdfCard(r)}</section>` : ''}
       ${r.source ? `<section class="group"><div class="grouphead"><span class="grouptitle">Quelle</span></div><div class="card"><a class="row" href="${esc(linkHref(r.source))}" target="_blank" rel="noopener">${I.link}<span class="label">${esc(/^(https?:|www\.)/i.test(r.source) ? linkShort(r.source) : r.source)}</span><span class="chev">${I.chev}</span></a></div></section>` : ''}
       ${!note && !r.ingredients.length && !steps.length ? `<div class="card"><div class="empty">Dieses Rezept ist noch leer. Über den Stift oben trägst du Zutaten und Zubereitung ein.</div></div>` : ''}
       ${r.cooked ? `<p class="hint">Zuletzt gekocht am ${fmtDate(r.cooked)}</p>` : ''}
@@ -609,6 +623,11 @@ function vEdit(id) {
           <div class="photorow">${src ? `<span class="thumb big" style="background-image:url('${esc(src)}')"></span>` : ''}
           <label class="secondary filebtn">${I.camera} ${r.photo ? 'Foto ändern' : 'Foto hinzufügen'}<input type="file" accept="image/*" data-act="photo" hidden></label>
           ${r.photo ? `<button class="textbtn small" data-act="photoDel" style="color:var(--danger)">Entfernen</button>` : ''}</div></div>
+        <div class="field"><label>Dokument (PDF, beliebig viele Seiten)</label>
+          ${r.pdf ? `<span class="hint" style="padding:0 0 6px">${I.doc} ${esc(pdfName(r.pdf))}</span>` : ''}
+          <div class="photorow"><label class="secondary filebtn">${I.doc} ${r.pdf ? 'PDF ersetzen' : 'PDF anhängen'}<input type="file" accept="application/pdf,.pdf" data-act="pdfAttach" hidden></label>
+          ${r.pdf ? `<button class="textbtn small" data-act="pdfDel" style="color:var(--danger)">Entfernen</button>` : ''}</div>
+          <span class="hint" style="padding:0">Das PDF wird nur abgelegt, nichts wird daraus übernommen.</span></div>
       </div>
       ${isNote(r) ? `<section class="group"><div class="grouphead"><span class="grouptitle">Text</span></div>
         <div class="card"><div class="field"><textarea data-f="notes" rows="14" placeholder="Text, Liste oder Tabelle – jede Zeile bleibt, wie du sie schreibst">${esc(r.notes || '')}</textarea></div>
@@ -783,7 +802,9 @@ function vNew(catId) {
       <section class="group"><div class="grouphead"><span class="grouptitle">Aus einem PDF</span></div>
         <div class="card"><div class="field">
           <label class="primary filebtn">${I.doc} PDF auswählen<input type="file" accept="application/pdf,.pdf" id="n-pdf" hidden></label>
-          <span class="hint" style="padding:0">Die App liest Name, Zutaten und Schritte aus dem PDF. Das PDF selbst wird beim Rezept abgelegt.</span></div></div></section>
+          <span class="hint" style="padding:0">Die App liest Name, Zutaten und Schritte aus dem PDF. Das PDF selbst wird beim Rezept abgelegt.</span></div>
+          <div class="field"><label class="secondary filebtn">${I.doc} PDF nur ablegen, ohne Auslesen<input type="file" accept="application/pdf,.pdf" id="n-pdfraw" hidden></label>
+          <span class="hint" style="padding:0">Für Kursunterlagen, Tabellen oder lange Dokumente: wird als Notiz mit dem PDF angelegt.</span></div></div></section>
       <section class="group"><div class="grouphead"><span class="grouptitle">Text von einer Webseite</span></div>
         <div class="card">
           <div class="field"><textarea id="n-text" rows="7" placeholder="Auf der Webseite das Rezept markieren, kopieren und hier einfügen"></textarea></div>
@@ -949,6 +970,7 @@ document.addEventListener('click', e => {
       if (rec.photo || rec.pdf) dbxApi('files/delete_v2', { path: `${PHOTO_DIR}/${id}` }).catch(() => {});
       location.hash = back; toast('Rezept gelöscht'); break;
     }
+    case 'pdfDel': { const old = view.recipes[id].pdf; commit({ t: 'setRecipe', id, patch: { pdf: '' } }); if (old) dbxApi('files/delete_v2', { path: old }).catch(() => {}); break; }
     case 'photoDel': { const old = view.recipes[id].photo; commit({ t: 'setRecipe', id, patch: { photo: '' } }); if (old) dbxApi('files/delete_v2', { path: old }).catch(() => {}); break; }
     case 'catColor': { const c = cat(el.dataset.c), i = FARB_NAMEN.indexOf(c.color); commit({ t: 'setCat', id: c.id, patch: { color: FARB_NAMEN[(i + 1) % FARB_NAMEN.length] } }); break; }
     case 'catPick': catPick = catPick === el.dataset.c ? null : el.dataset.c; render(); break;
@@ -1005,6 +1027,10 @@ document.addEventListener('change', async e => {
     return;
   }
   if (t.matches('[data-act="photo"]') && t.files && t.files[0]) { await setPhoto(r.id, t.files[0]); return; }
+  if (t.matches('[data-act="pdfAttach"]') && t.files && t.files[0]) { await attachPdf(r.id, t.files[0]); return; }
+  if (t.id === 'n-pdfraw' && t.files && t.files[0]) { const f = t.files[0], nid = uid();
+    commit({ t: 'setRecipe', id: nid, patch: { kind: 'notiz', name: clean1(f.name.replace(/\.pdf$/i, '')) || 'Dokument', cat: ($('#n-cat') || {}).value || '', ingredients: [], steps: [] } }, true);
+    location.hash = '#/rezept/' + encodeURIComponent(nid); await attachPdf(nid, f); return; }
   if (t.matches('.catinput')) { const v = t.value.trim(); if (v && v !== (cat(t.dataset.cat) || {}).name) commit({ t: 'setCat', id: t.dataset.cat, patch: { name: v } }, true); return; }
   if (t.matches('[data-act="catAdd"]')) {
     const v = t.value.trim(); if (!v) return;
