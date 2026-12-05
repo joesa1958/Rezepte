@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 14;
+const APP_VERSION = 15;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -623,6 +623,20 @@ async function pastePhoto(id) {
     toast('In der Zwischenablage ist kein Bild – erst ein Bild kopieren');
   } catch (e) { toast('Kein Bild eingefügt'); }
 }
+/* Rezept duplizieren; Foto und PDF werden in der Dropbox mitkopiert, damit beide Rezepte unabhängig bleiben */
+async function copyRecipe(id) {
+  const r = view.recipes[id]; if (!r) return;
+  const nid = uid(), { cooked, created, updated, pos, photo, pdf, ...rest } = clone(r);
+  commit({ t: 'setRecipe', id: nid, patch: { ...rest, id: nid, name: (r.name || 'Rezept') + ' (Kopie)' } }, true);
+  lastEdit = nid; location.hash = '#/rezept/' + encodeURIComponent(nid) + '/bearbeiten';
+  toast('Kopie angelegt');
+  for (const [f, path] of [['photo', photo], ['pdf', pdf]]) {
+    if (!path) continue;
+    try { const res = await dbxApi('files/copy_v2', { from_path: path, to_path: `${PHOTO_DIR}/${nid}/${path.split('/').pop()}`, autorename: true });
+      const m = res.metadata || res, np = m.path_display || m.path_lower; if (np) { commit({ t: 'setRecipe', id: nid, patch: { [f]: np } }, true); render(); }
+    } catch (e) { toast((f === 'photo' ? 'Foto' : 'PDF') + ' konnte nicht mitkopiert werden'); }
+  }
+}
 async function attachPdf(id, file) { // PDF unverändert ablegen, nichts auslesen
   const old = (view.recipes[id] || {}).pdf;
   toast('PDF wird gespeichert …');
@@ -730,6 +744,7 @@ function vEdit(id) {
         <div class="card"><div class="field"><label for="f-notes">Notizen</label><textarea id="f-notes" data-f="notes" rows="3" placeholder="Tipps, Varianten, was beim letzten Mal anders war">${esc(r.notes || '')}</textarea></div>
         <div class="field"><label for="f-source">Quelle (Link oder Buch)</label><input id="f-source" data-f="source" value="${esc(r.source || '')}" placeholder="https://… oder „Kochbuch S. 42“" autocapitalize="off"></div></div></section>
       <button class="secondary" data-act="toggleKind">In eine Notiz umwandeln (ohne Zutaten und Schritte)</button>`}
+      <button class="secondary" data-act="copyRecipe">${I.plus} Kopie anlegen</button>
       <button class="secondary danger" data-act="delRecipe">${delAsk === id ? 'Wirklich löschen? Noch einmal tippen' : (isNote(r) ? 'Notiz löschen' : 'Rezept löschen')}</button>
     </main>
   </div>`;
@@ -1076,6 +1091,7 @@ document.addEventListener('click', e => {
     }
     case 'serves': { const rec = view.recipes[id]; servings[id] = Math.max(1, Math.min(99, (servings[id] || rec.serves) + +el.dataset.d)); if (servings[id] === rec.serves) delete servings[id]; render(); break; }
     case 'servesReset': delete servings[id]; render(); break;
+    case 'copyRecipe': copyRecipe(id); break;
     case 'delRecipe': {
       if (delAsk !== id) { delAsk = id; render(); break; }
       const rec = view.recipes[id], back = '#/kategorie/' + encodeURIComponent(rec.cat || '');
