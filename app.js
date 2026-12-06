@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 34;
+const APP_VERSION = 35;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -408,10 +408,12 @@ function ingParts(text, k = 1) {
   const u = m[5] ? m[5].trim() : '';
   const mu0 = METRISCH[u.replace(/\.$/, '')];
   if (mu0 && mu0[0] === 'ml') {
-    /* Flüssigkeiten immer in ml (Jörg: „1.000 ml“ statt Liter), ab 1000 mit Tausenderpunkt */
+    /* Flüssigkeiten: Jörg will ml (z. B. „1.000 ml“), ab 2.000 ml Liter */
     const f = mu0[2], va = a * f * k, vb = m[4] ? b * f * k : NaN;
-    const fm = v => { const r = v >= 1000 ? Math.round(v / 50) * 50 : Number(metrKlein(v)); return r.toLocaleString('de-DE'); };
-    return { qty: (m[1] || '') + fm(va) + (m[4] ? '–' + fm(vb) : '') + ' ml', rest: t.slice(m[0].length) };
+    /* bis 1.999 ml in ml, ab 2.000 ml in Liter (ausgeschrieben, auf 0,1 gerundet) */
+    const liter = (isNaN(vb) ? va : vb) >= 2000;
+    const fm = v => liter ? String(Math.round(v / 100) / 10).replace('.', ',') : (v >= 1000 ? Math.round(v / 50) * 50 : Number(metrKlein(v))).toLocaleString('de-DE');
+    return { qty: (m[1] || '') + fm(va) + (m[4] ? '–' + fm(vb) : '') + (liter ? ' Liter' : ' ml'), rest: t.slice(m[0].length) };
   }
   const mu = k !== 1 && mu0;
   if (mu) {
