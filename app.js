@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 22;
+const APP_VERSION = 23;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -573,26 +573,54 @@ function cookSeq(r, tab) { // abzuhakende Punkte: Zutaten ohne Zwischenüberschr
 /* Welche Zutaten gehören zu welchem Schritt? Erkannt an den Hauptwörtern (groß geschrieben) des Zutatennamens.
    Jede Zutat steht beim ersten Schritt, der sie nennt. Zusammengesetzte Wörter zählen auch über ihr Ende
    („Haselnüsse“ passt zu „Nüsse“, „Lebkuchengewürz“ zu „Gewürz“). Ohne Treffer: bei keinem Schritt. */
-const ZUTAT_AUCH = { kuvertür: ['schokolad', 'glasur', 'guss'], ei: ['eier'], eigelb: ['eier', 'eigelb'], eiweiß: ['eiweiß', 'eischne', 'schne'] };
+const ZUTAT_AUCH = { kuvertur: ['schokolad', 'glasur', 'guss'], ei: ['eier'], eigelb: ['eier', 'eigelb'], eiweiß: ['eiweiß', 'eischne', 'schne'] };
 const passt = (k, w) => w === k || (w[0] === '-' && k.startsWith(w.slice(1))) || (k.length >= 4 && w.startsWith(k)) || (ZUTAT_AUCH[k] || []).some(a => w.startsWith(a));
 const passtEnde = (k, w) => w[0] !== '-' && w.length >= 4 && k.endsWith(w);
-const STAMM = w => w.toLowerCase().replace(/(en|er|n|e|s)$/, '');
-const KEINE_ZUTAT = new Set(['für', 'zum', 'etwa', 'ca', 'stück', 'prise', 'teig', 'füllung', 'guss', 'glasur', 'soße', 'sauce', 'deko']);
+const STAMM = w => w.toLowerCase().replace(/ä/g, 'a').replace(/ö/g, 'o').replace(/ü/g, 'u').replace(/(en|er|n|e|s)$/, '');
+const KEINE_ZUTAT = new Set(['fur', 'zum', 'etwa', 'ca', 'stuck', 'pris', 'teig', 'fullung', 'guss', 'glasur', 'soß', 'sauc', 'deko', 'den', 'di', 'da']);
+/* Sammelwörter im Schritt („Gewürze“, „Gemüse“, „Kräuter“, „Früchte“) stehen für passende Zutaten */
+const SAMMEL = {
+  gewurz: /gewurz|salz|pfeff|zimt|nelk|wacholder|lorbeer|piment|kardamom|muskat|anis|koriand|kummel|cumin|paprika|chili|curry|majoran|vanill|ingw|macis|senfkorn|pfefferkorn|cayenn/,
+  kraut: /thymian|rosmarin|petersili|dill|schnittlauch|majoran|beifu|basilikum|salbei|oregano|kerbel|estragon|minz/,
+  gemus: /zwiebel|karott|mohr|sellerie|lauch|porree|knoblauch|paprika|zucchini|auberg|petersilienwurz|pastinak|tomat|schalott/,
+  frucht: /frucht|apfel|birn|orang|quitt|mandarin|pflaum|aprikos|pfirsich|kirsch|beer|zitron/,
+  obst: /frucht|apfel|birn|orang|quitt|mandarin|pflaum|aprikos|pfirsich|kirsch|beer/,
+  mehl: /mehl|griess|grieß/,
+};
+/* Schritte wie „Alle übrigen Zutaten zugeben“ bekommen alles, was sonst keinem Schritt zugeordnet ist */
+const ALLE_ZUTATEN = /(alle|übrigen|restlichen|sämtliche)\s+(\S+\s+)?zutaten|zutaten\s+(mischen|vermischen|verrühren|vermengen|verkneten|kneten|in\b)|(vorteig|hauptteig|teig)zutaten|die zutaten\b/i;
 function stepIngs(r) {
   const out = r.steps.map(() => []);
   if (!r.steps.length) return out;
   // „Orangen- und Zitronenschalen“: der Wortanfang vor dem Bindestrich zählt als Anfang einer Zutat
   const stepWords = r.steps.map(t => new Set([...(String(t).match(/[A-Za-zÄÖÜäöüß]{2,}/g) || []).map(STAMM),
-    ...(String(t).match(/[A-Za-zÄÖÜäöüß]{3,}(?=-\s)/g) || []).map(w => '-' + w.toLowerCase())]));
-  r.ingredients.forEach(t => {
-    const p = ingParts(t); if (p.head) return;
+    ...(String(t).match(/[A-Za-zÄÖÜäöüß]{3,}(?=-\s)/g) || []).map(w => '-' + STAMM(w + 'x').slice(0, -1))]));
+  const wortKeys = txt => (txt.match(/[A-ZÄÖÜ][A-Za-zÄÖÜäöüß-]+/g) || []).flatMap(w => w.split('-')).map(STAMM).filter(w => w.length >= 2 && !KEINE_ZUTAT.has(w));
+  // Zwischenüberschriften („Vorteig:“, „Für die Füllung:“): nennt ein Schritt die Überschrift, gehört die ganze Gruppe dorthin
+  let head = '';
+  const items = [];
+  r.ingredients.forEach(t => { const p = ingParts(t); if (p.head) { head = p.head; return; } items.push({ t, p, head }); });
+  const headStep = {};
+  [...new Set(items.map(x => x.head).filter(Boolean))].forEach(h => {
+    const hk = (h.match(/[A-Za-zÄÖÜäöüß]{3,}/g) || []).map(STAMM).filter(w => !/^(fur|den|die|das|und|zum|zur)$/.test(w));
+    if (!hk.length) return;
+    const i = stepWords.findIndex(ws => hk.some(k => [...ws].some(w => w === k || (k.length >= 4 && w.startsWith(k)))));
+    if (i >= 0) headStep[h] = i;
+  });
+  const rest = [];
+  items.forEach(({ t, p, head }) => {
+    if (head in headStep) { out[headStep[head]].push(t); return; }
     const name = String(p.rest).replace(/\(.*?\)/g, ' ').split(/[,;]| oder | zum | für /)[0];
-    const keys = (name.match(/[A-ZÄÖÜ][A-Za-zÄÖÜäöüß-]+/g) || []).flatMap(w => w.split('-')).map(STAMM).filter(w => w.length >= 2 && !KEINE_ZUTAT.has(w));
+    let keys = wortKeys(name); if (!keys.length) keys = wortKeys(String(p.rest));
     const such = f => keys.length ? stepWords.findIndex(ws => keys.some(k => [...ws].some(w => f(k, w)))) : -1;
     let i = such(passt); if (i < 0) i = such(passtEnde);
-    if (i >= 0) out[i].push(t);
+    if (i < 0) { const all = keys.join(' ') + ' ' + STAMM(String(p.rest)); i = stepWords.findIndex(ws => [...ws].some(w => SAMMEL[w] && SAMMEL[w].test(all))); }
+    if (i >= 0) out[i].push(t); else rest.push(t);
   });
-  return out;
+  const ga = r.steps.findIndex(t => ALLE_ZUTATEN.test(t));
+  if (ga >= 0) out[ga].push(...rest);
+  // Reihenfolge wie in der Zutatenliste
+  return out.map(l => r.ingredients.filter(t => l.includes(t)));
 }
 function stepIngHtml(list, k) {
   if (!list || !list.length) return '';
