@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 43;
+const APP_VERSION = 44;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -984,7 +984,7 @@ function vRecipe(id) {
       ${!note && r.serves ? `<div class="stepper"><span>${(r.yieldUnit || 'Personen')}</span><div class="stepbtns">
         <button data-act="serves" data-d="-1" aria-label="Weniger" ${n <= 1 ? 'disabled' : ''}>−</button><b>${n}</b><button data-act="serves" data-d="1" aria-label="Mehr">+</button></div></div>
         ${k !== 1 ? `<div class="hint" style="margin-top:-8px">Mengen für ${n} statt ${r.serves} ${mengeWort(r, r.serves)} umgerechnet · <button class="textbtn small" data-act="servesReset">zurück auf ${r.serves}</button></div>` : ''}` : ''}
-      ${!note && (r.ingredients.length || steps.length) ? `<a class="primary" href="#/rezept/${encodeURIComponent(id)}/kochen" data-act="cookStart">${I.pot} Jetzt kochen</a>` : ''}
+      ${!note && (r.ingredients.length || steps.length) ? `<a class="primary" href="#/rezept/${encodeURIComponent(id)}/kochen" data-act="cookStart">${I.pot} ${wortKochen(r).jetzt}</a>` : ''}
       ${r.ingredients.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">Zutaten</span></div>
         <ul class="card inglist">${r.ingredients.map(t => ingHtml(t, k)).join('')}</ul></section>` : ''}
       ${steps.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">Zubereitung</span></div>
@@ -994,7 +994,7 @@ function vRecipe(id) {
       ${r.pdf && !note ? `<section class="group"><div class="grouphead"><span class="grouptitle">Original</span></div>${pdfCard(r)}</section>` : ''}
       ${r.source ? `<section class="group"><div class="grouphead"><span class="grouptitle">Quelle</span></div><div class="card"><a class="row" href="${esc(linkHref(r.source))}" target="_blank" rel="noopener">${I.link}<span class="label">${esc(/^(https?:|www\.)/i.test(r.source) ? linkShort(r.source) : r.source)}</span><span class="chev">${I.chev}</span></a></div></section>` : ''}
       ${!note && !r.ingredients.length && !steps.length ? `<div class="card"><div class="empty">Dieses Rezept ist noch leer. Über den Stift oben trägst du Zutaten und Zubereitung ein.</div></div>` : ''}
-      ${r.cooked ? `<p class="hint">Zuletzt gekocht am ${fmtDate(r.cooked)}</p>` : ''}
+      ${r.cooked ? `<p class="hint">${wortKochen(r).zuletzt} am ${fmtDate(r.cooked)}</p>` : ''}
     </main>
   </div>`;
 }
@@ -1054,7 +1054,7 @@ function vEdit(id) {
         <div class="card"><div class="field"><label for="f-notes">Notizen</label><textarea id="f-notes" data-f="notes" rows="3" placeholder="Tipps, Varianten, was beim letzten Mal anders war">${esc(r.notes || '')}</textarea></div>
         <div class="field"><label for="f-source">Quelle (Link oder Buch)</label><input id="f-source" data-f="source" value="${esc(r.source || '')}" placeholder="https://… oder „Kochbuch S. 42“" autocapitalize="off"></div></div></section>
       ${naehrEdit(r)}
-      <section class="group"><div class="grouphead"><span class="grouptitle">Zuletzt gekocht</span></div>
+      <section class="group"><div class="grouphead"><span class="grouptitle">${wortKochen(r).zuletzt}</span></div>
         <div class="card"><div class="field"><label for="f-cooked">Datum</label><input id="f-cooked" type="date" data-act="cookedDate" value="${r.cooked ? isoDay(r.cooked) : ''}"></div>
         ${r.cooked ? `<button class="secondary" data-act="cookedDel" style="margin:0 14px 14px;width:calc(100% - 28px)">Datum löschen</button>` : ''}</div></section>
       <button class="secondary" data-act="toggleKind">In eine Notiz umwandeln (ohne Zutaten und Schritte)</button>`}
@@ -1089,6 +1089,9 @@ function vCats() {
   </div>`;
 }
 
+/* Backrezepte (Backen, Brot …) sagen „backen“ statt „kochen“ */
+const istBacken = r => { const c = cat(r.cat); return /^(backen|brot|brotbacken)$/.test(r.cat || '') || !!(c && /back|brot|kuchen|gebäck|plätzchen|torte|keks/i.test(c.name || '')); };
+const wortKochen = r => istBacken(r) ? { jetzt: 'Jetzt backen', fertig: 'Fertig gebacken', zuletzt: 'Zuletzt gebacken' } : { jetzt: 'Jetzt kochen', fertig: 'Fertig gekocht', zuletzt: 'Zuletzt gekocht' };
 /* Kochen: Zutaten-Karte zum Abhaken, Zubereitung als Karteikarten (wischen links/rechts) */
 function vCook(id) {
   const r = view.recipes[id], run = runOf(id), tab = run.tab, k = factor(r);
@@ -1106,7 +1109,7 @@ function vCook(id) {
         <h2>${tab === 'z' ? 'Alles bereit!' : 'Guten Appetit!'}</h2>
         <div class="sub">${tab === 'z' ? `Alle ${seq.length} Zutaten sind da.` : 'Alle Schritte erledigt.'}</div></div>
       ${tab === 'z' && other.length ? `<button class="primary" data-act="cookTab" data-tab="s">Zur Zubereitung ${I.arrow}</button>`
-        : `<button class="primary" data-act="cookFinish">Fertig gekocht</button>`}
+        : `<button class="primary" data-act="cookFinish">${wortKochen(r).fertig}</button>`}
       <div class="runlinks"><button class="later" data-act="cookReset">${tab === 'z' ? 'Zutaten neu abhaken' : 'Noch einmal von vorn'}</button></div>
     </div></div>`;
   }
@@ -1120,7 +1123,7 @@ function vCook(id) {
     return `<div class="screen"><div class="run">${head}<div class="cooktitle">${esc(r.name)}</div>${tabs}
       ${preheatHtml(r.steps, preheat(r.steps) ? ` <span class="phwhen">(für Schritt ${preheat(r.steps).at + 1})</span>` : '')}
       <div class="current zcard"><div class="card zlist">${rows}</div></div>
-      ${other.length ? `<button class="done-btn" data-act="cookTab" data-tab="s">Zur Zubereitung ${I.arrow}</button>` : `<button class="done-btn" data-act="cookFinish">Fertig gekocht</button>`}
+      ${other.length ? `<button class="done-btn" data-act="cookTab" data-tab="s">Zur Zubereitung ${I.arrow}</button>` : `<button class="done-btn" data-act="cookFinish">${wortKochen(r).fertig}</button>`}
       <div class="runlinks"><button class="later" data-act="cookReset">Alle Haken entfernen</button></div>
     </div></div>`;
   }
