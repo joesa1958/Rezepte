@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 28;
+const APP_VERSION = 29;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -577,7 +577,7 @@ const ZUTAT_AUCH = { kuvertur: ['schokolad', 'glasur', 'guss'], ei: ['eier', 'ei
 const passt = (k, w) => w === k || (w[0] === '-' && k.startsWith(w.slice(1))) || (k.length >= 4 && w.startsWith(k)) || (ZUTAT_AUCH[k] || []).some(a => w.startsWith(a));
 // Grundwort am Ende zählt zuerst („Lebkuchengewürz“ → „Gewürz“), dann Wortanfang („Hackfleisch“ → „Hack“)
 const passtEnde = (k, w) => w[0] !== '-' && (w.length >= 3 || w === 'ol') && (k.endsWith(w) || (k.length >= 5 && w.endsWith(k)));
-const passtStart = (k, w) => w[0] !== '-' && w.length >= 4 && k.startsWith(w);
+const passtStart = (k, w) => w[0] !== '-' && w.length >= 4 && w !== 'back' && k.startsWith(w); // „backen“ ist kein Backmalz
 /* gleicher Wortanfang von mindestens 7 Buchstaben („Vanillestange“ – „Vanilleschote“, „Hähnchenunterschenkel“ – „Hähnchenschenkel“) */
 const passtAnfang = (k, w) => { if (w[0] === '-' || k.length < 7 || w.length < 7) return false; let i = 0; while (i < k.length && k[i] === w[i]) i++; return i >= 7; };
 const NORM = w => w.toLowerCase().replace(/ä/g, 'a').replace(/ö/g, 'o').replace(/ü/g, 'u').replace(/[éèê]/g, 'e').replace(/[îï]/g, 'i').replace(/[âà]/g, 'a');
@@ -601,35 +601,74 @@ function stepIngs(r) {
   const stepWords = r.steps.map(t => new Set([...(String(t).match(/[A-Za-zÄÖÜäöüßàâéèêîïôûç]{2,}/g) || []).map(STAMM),
     ...(String(t).match(/[A-Za-zÄÖÜäöüß]{3,}(?=-\s)/g) || []).map(w => '-' + STAMM(w + 'x').slice(0, -1))]));
   const wortKeys = txt => (txt.match(/[A-ZÄÖÜ][A-Za-zÄÖÜäöüßàâéèêîïôûç-]+/g) || []).flatMap(w => w.split('-')).map(STAMM).filter(w => w.length >= 2 && !KEINE_ZUTAT.has(w));
-  // Zwischenüberschriften („Vorteig:“, „Für die Füllung:“): nennt ein Schritt die Überschrift, gehört die ganze Gruppe dorthin
+  // Zwischenüberschriften („Vorteig:“, „Für die Füllung:“)
   let head = '';
   const items = [];
-  r.ingredients.forEach(t => { const p = ingParts(t); if (p.head) { head = p.head; return; } items.push({ t, p, head }); });
-  const headStep = {};
+  r.ingredients.forEach((t, n) => { const p = ingParts(t); if (p.head) { head = p.head; return; } items.push({ t, n, p, head }); });
+  const gleich = (k, w) => w === k || (k.length >= 4 && w.startsWith(k));
+  const titel = NORM(r.name || '');
+  const headStep = {}, headLose = {};
   [...new Set(items.map(x => x.head).filter(Boolean))].forEach(h => {
-    const hk = (h.match(/[A-Za-zÄÖÜäöüß]{3,}/g) || []).map(STAMM).filter(w => !/^(fur|den|die|das|und|zum|zur)$/.test(w));
+    if (/^\s*(ergibt|reicht|zutaten|für\s+(\d|ca))/i.test(h)) return; // „Ergibt 2 Brote:“ ist keine Gruppe
+    const hk = (h.replace(/\(.*?\)/g, ' ').match(/[A-Za-zÄÖÜäöüß]{3,}/g) || []).filter(w => !/^(für|den|die|das|der|dem|und|zum|zur|pro|mit)$/i.test(w)).map(STAMM);
     if (!hk.length) return;
-    const i = stepWords.findIndex(ws => hk.some(k => [...ws].some(w => w === k || (k.length >= 4 && w.startsWith(k)))));
-    if (i >= 0) headStep[h] = i;
+    // fest: ein Schritt beginnt mit dem Hauptwort der Überschrift („Vorteig: …“) oder nennt „Vorteigzutaten“
+    const i = r.steps.findIndex(t => {
+      const m = /^\s*([A-Za-zÄÖÜäöüß -]{3,40}):/.exec(t);
+      const pw = m ? (m[1].match(/[A-Za-zÄÖÜäöüß]{3,}/g) || []).map(STAMM) : [];
+      return pw.some(w => gleich(hk[0], w)) || NORM(t).includes(hk[0] + 'zutat');
+    });
+    if (i >= 0) { headStep[h] = i; return; }
+    // lose: ein Schritt nennt das Hauptwort („Streusel aufstreuen“, „Gemüse für die Sauce“) – nicht, wenn es im Rezeptnamen steht
+    const k0 = hk[0];
+    const j = r.steps.findIndex((t, n) => new RegExp('f(u|ü)r (den|die|das) ' + k0).test(NORM(t)) || ((!titel.includes(k0) || n < r.steps.length - 1) && [...stepWords[n]].some(w => gleich(k0, w))));
+    if (j >= 0) headLose[h] = j;
   });
-  const rest = [];
-  // „Alle Zutaten …“ (ohne „übrigen/restlichen/anderen“): alles, was nicht schon in einem früheren Schritt gebraucht wird, gehört hierher
+  // Aufbewahren/Lagern-Schritte bekommen keine Zutaten über Sammelwörter oder „die Zutaten“
+  const lager = r.steps.map(t => /aufbewahr|lager[nt]?\b|haltbar/i.test(t));
+  // „Alle Zutaten …“ (ohne „übrigen/restlichen/anderen“): alles aus dem Hauptteil, was nicht schon früher gebraucht wird
   const gAlle = r.steps.findIndex(t => /\balle\s+zutaten\b/i.test(t) && !/(übrig|restlich|ander)\S*\s+zutaten/i.test(t));
-  items.forEach(({ t, p, head }) => {
-    if (head in headStep) { out[headStep[head]].push(t); return; }
+  const ersteGruppe = items.length ? items[0].head : '';
+  const funde = items.map(({ p, head }) => {
+    if (head in headStep) return { i: headStep[head], fest: true };
     const name = String(p.rest).replace(/\(.*?\)/g, ' ').split(/[,;]| oder | zum | für /)[0];
     let keys = wortKeys(name); if (!keys.length) keys = wortKeys(String(p.rest));
     const alle = wortKeys(String(p.rest)); // auch Alternativen („… oder Vanillezucker“, „alternativ: Gemüsebrühe“)
-    const such = (f, ks = keys) => ks.length ? stepWords.findIndex(ws => ks.some(k => [...ws].some(w => f(k, w)))) : -1;
-    let i = -1; for (const [f, ks] of [[passt, keys], [passtEnde, keys], [passtStart, keys], [passt, alle], [passtEnde, alle], [passtStart, alle], [passtAnfang, alle]]) { if (i < 0) i = such(f, ks); }
-    if (i < 0) { const all = alle.join(' ') + ' ' + NORM(String(p.rest)); i = stepWords.findIndex(ws => [...ws].some(w => SAMMEL[w] && SAMMEL[w].test(all))); }
-    if (gAlle >= 0 && (i < 0 || i > gAlle)) i = gAlle;
-    if (i >= 0) out[i].push(t); else rest.push(t);
+    const such = (from = 0, sammel = true) => {
+      const f1 = (f, ks) => ks.length ? stepWords.findIndex((ws, j) => j >= from && ks.some(k => [...ws].some(w => f(k, w)))) : -1;
+      let i = -1, direkt = false; for (const [f, ks] of [[passt, keys], [passtEnde, keys], [passtStart, keys], [passt, alle], [passtEnde, alle], [passtStart, alle], [passtAnfang, alle]]) { if (i < 0) { i = f1(f, ks); direkt = i >= 0 && ks === keys; } }
+      if (i >= 0 || !sammel) return { i, direkt };
+      const all = alle.join(' ') + ' ' + NORM(String(p.rest));
+      return { i: stepWords.findIndex((ws, j) => j >= from && !lager[j] && [...ws].some(w => SAMMEL[w] && SAMMEL[w].test(all))), direkt: false };
+    };
+    return { ...such(), such, keys };
   });
-  const ga = r.steps.findIndex(t => ALLE_ZUTATEN.test(t));
+  // Gruppen: Zutaten, die es auch in einer anderen Gruppe gibt (Zwiebeln für Brühe und Eintopf), Allerweltszutaten
+  // (Wasser, Salz …) und solche ohne Treffer werden erst ab dem Schritt gesucht, in dem die Gruppe beginnt
+  const ALLERWELT = /^(wass|salz|zuck|pfeff|ol|butt|mehl|milch)$/;
+  [...new Set(items.map(x => x.head).filter(h => h && !(h in headStep)))].forEach(h => {
+    const inGr = items.map((x, n) => n).filter(n => items[n].head === h);
+    const fremd = new Set(items.flatMap((x, n) => x.head !== h && funde[n].keys ? funde[n].keys : []));
+    const eigen = n => funde[n].direkt && !funde[n].keys.some(k => fremd.has(k) || ALLERWELT.test(k));
+    const L = h in headLose ? headLose[h] : Infinity;
+    const anker = Math.min(L, ...inGr.filter(eigen).map(n => funde[n].i));
+    if (!isFinite(anker)) return;
+    inGr.filter(n => !eigen(n)).forEach(n => {
+      const f = funde[n];
+      if (isFinite(L)) { const j = f.such(anker, false).i; f.i = j >= 0 ? j : L; }
+      else if (anker > 0 && f.i < anker) { const j = f.such(anker).i; if (j >= 0) f.i = j; }
+    });
+  });
+  const rest = [];
+  items.forEach(({ n, head }, x) => {
+    let i = funde[x].i;
+    if (!funde[x].fest && head === ersteGruppe && gAlle >= 0 && (i < 0 || i > gAlle)) i = gAlle;
+    if (i >= 0) out[i].push(n); else rest.push(n);
+  });
+  const ga = r.steps.findIndex((t, j) => !lager[j] && ALLE_ZUTATEN.test(t));
   if (ga >= 0) out[ga].push(...rest);
   // Reihenfolge wie in der Zutatenliste
-  return out.map(l => r.ingredients.filter(t => l.includes(t)));
+  return out.map(l => l.sort((x, y) => x - y).map(n => r.ingredients[n]));
 }
 function stepIngHtml(list, k) {
   if (!list || !list.length) return '';
