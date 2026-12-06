@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 30;
+const APP_VERSION = 31;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -37,6 +37,8 @@ const I = {
   plus: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
   search: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
   refresh: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  heart: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>',
+  heartOn: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" fill="#e0242f" stroke="#e0242f" stroke-width="2" stroke-linejoin="round"/></svg>',
   pot: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 11h14v6a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3zM3.5 8.5h17M2.5 13H5M19 13h2.5M10.5 8.5V7h3v1.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   doc: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   camera: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-2.5h6L17 8h3v11H4zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -147,7 +149,8 @@ function applyOp(doc, op) {
   switch (op.t) {
     case 'setRecipe': { const r = doc.recipes[op.id] || (doc.recipes[op.id] = { id: op.id, name: '', cat: '', ingredients: [], steps: [], created: op.at }); Object.assign(r, op.patch, { updated: op.at }); break; }
     case 'delRecipe': delete doc.recipes[op.id]; break;
-    case 'cooked': { const r = doc.recipes[op.id]; if (r) r.cooked = op.at; break; }
+    case 'cooked': { const r = doc.recipes[op.id]; if (r) { r.cooked = op.at; delete r.planned; } break; }
+    case 'plan': { const r = doc.recipes[op.id]; if (r) { if (op.on) r.planned = op.at; else delete r.planned; } break; }
     case 'setCooked': { const r = doc.recipes[op.id]; if (r) { if (op.date) r.cooked = op.date; else delete r.cooked; } break; }
     case 'addCat': if (!doc.cats.some(c => c.id === op.id)) doc.cats.push({ id: op.id, name: op.name, color: op.color }); break;
     case 'setCat': { const c = doc.cats.find(x => x.id === op.id); if (c) Object.assign(c, op.patch); break; }
@@ -720,10 +723,14 @@ function searchHtml() {
 }
 function homeBody() {
   if (search.trim()) return `<section class="group"><div class="grouphead"><span class="grouptitle">Suche</span></div>${searchHtml()}</section>`;
-  const recent = Object.values(view.recipes).filter(r => r.cooked).sort((a, b) => b.cooked.localeCompare(a.cooked)).slice(0, 4);
+  const all = Object.values(view.recipes);
+  const planned = all.filter(r => r.planned).sort((a, b) => a.planned.localeCompare(b.planned)).slice(0, 4); // zuerst vorgemerkt zuerst
+  const recent = all.filter(r => r.cooked).sort((a, b) => b.cooked.localeCompare(a.cooked)).slice(0, 4);
   const loose = recipesIn('');
-  return `${recent.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">Zuletzt gekocht</span></div>
-      <div class="recent">${recent.map(r => `<a class="rcard" href="#/rezept/${encodeURIComponent(r.id)}">${thumb(r, 'rphoto')}<span class="rname">${esc(r.name)}</span></a>`).join('')}</div></section>` : ''}
+  // kleine Kacheln, vier nebeneinander, damit „Demnächst geplant“ und „Zuletzt gekocht“ zusammen auf den Startbildschirm passen
+  const tiles = (title, list) => list.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">${title}</span></div>
+      <div class="recent">${list.map(r => `<a class="rcard" href="#/rezept/${encodeURIComponent(r.id)}">${thumb(r, 'rphoto')}<span class="rname">${esc(r.name)}</span></a>`).join('')}</div></section>` : '';
+  return `${tiles('Demnächst geplant', planned)}${tiles('Zuletzt gekocht', recent)}
     <section class="group"><div class="grouphead"><span class="grouptitle">Kategorien</span></div>
       <div class="catgrid">${view.cats.map(c => { const [bg, fg] = FARBEN[c.color] || FARBEN.grau, n = recipesIn(c.id).length;
         return `<a class="cattile" href="#/kategorie/${encodeURIComponent(c.id)}"><span class="catdot" style="background:${bg};color:${fg}">${katSvg(symName(c))}</span><span class="catname">${esc(c.name)}</span><span class="catn">${n || ''}</span></a>`; }).join('')}
@@ -821,7 +828,7 @@ function vRecipe(id) {
     <div class="rhero ${src ? 'zoomable' : 'nophoto'}" ${src ? 'data-act="photoBig"' : ''} style="${src ? `background-image:url('${esc(src)}')` : `background:${bg};color:${fg}`}">
       ${src ? '' : `<span class="rheroicon">${katSvg(symName(cat(r.cat)), 44)}</span>`}
       <div class="rherobar"><a class="pill round back1" href="#/kategorie/${encodeURIComponent(c ? c.id : '')}" aria-label="Zurück zu ${esc(c ? c.name : 'Rezepte')}">${I.back}</a>
-        <a class="pill round" href="#/rezept/${encodeURIComponent(id)}/bearbeiten" aria-label="${note ? 'Notiz' : 'Rezept'} bearbeiten">${I.pen}</a></div>
+        <span class="herori">${!note ? `<button class="pill round heart${r.planned ? ' on' : ''}" data-act="plan" aria-pressed="${r.planned ? 'true' : 'false'}" aria-label="${r.planned ? 'Nicht mehr für demnächst planen' : 'Für demnächst planen'}">${r.planned ? I.heartOn : I.heart}</button>` : ''}<a class="pill round" href="#/rezept/${encodeURIComponent(id)}/bearbeiten" aria-label="${note ? 'Notiz' : 'Rezept'} bearbeiten">${I.pen}</a></span></div>
     </div>
     <main class="content">
       <h1 class="rtitle">${esc(r.name || 'Ohne Namen')}</h1>
@@ -1307,6 +1314,7 @@ document.addEventListener('click', e => {
     }
     case 'cookUndo': { const run = runOf(id), tab = run.tab, seq = cookSeq(view.recipes[id], tab), x = seq[run.cur[tab] || 0]; run.done[tab] = run.done[tab].filter(k => k !== x.key); saveRuns(); render(); break; }
     case 'cookReset': { const run = runOf(id); run.done[run.tab] = []; run.cur[run.tab] = 0; saveRuns(); render(); break; }
+    case 'plan': { const on = !view.recipes[id].planned; commit({ t: 'plan', id, on }); toast(on ? '❤️ Für demnächst geplant' : 'Nicht mehr geplant'); break; }
     case 'cookFinish': { delete runs[id]; saveRuns(); commit({ t: 'cooked', id }, true); location.hash = '#/rezept/' + encodeURIComponent(id); toast('Guten Appetit!'); break; }
     case 'export': {
       const blob = new Blob([JSON.stringify(computeView(), null, 1)], { type: 'application/json' });
