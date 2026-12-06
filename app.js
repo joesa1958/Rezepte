@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 42;
+const APP_VERSION = 43;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -494,12 +494,12 @@ const ingHtml = (text, k) => {
 };
 /* Verweis auf ein anderes Rezept: „Hefeteig (siehe Rezept)“, „1 x Hefeteig (siehe Hefeteig süß)“ → Link zu „Hefeteig (süß)“ */
 function verweis(t) {
-  const m = /^\s*(?:x\s+)?([A-Za-zÄÖÜäöüß-]+)[^(]*\(siehe\s+([^)]*)\)/i.exec(String(t || ''));
+  const m = /^\s*(?:[\d.,–-]+\s*(?:TL|EL)?\s*)?(?:x\s+)?([A-Za-zÄÖÜäöüß-]+)[^(]*\(siehe\s+([^)]*)\)/i.exec(String(t || ''));
   if (!m) return '';
   const worte = s => NORM(s).replace(/[()]/g, ' ').split(/\s+/).filter(w => w.length > 1);
-  const such = /^rezept$/i.test(m[2].trim()) ? [m[1]] : [m[2]];
-  const ws = worte(such[0]); if (!ws.length) return '';
-  const treffer = Object.entries(view.recipes).filter(([i, r]) => { const n = worte(r.name || ''); return ws.every(w => n.some(x => x.startsWith(w))); });
+  const finde = q => { const ws = worte(q); return ws.length ? Object.entries(view.recipes).filter(([i, r]) => { const n = worte(r.name || ''); return ws.every(w => n.some(x => x.startsWith(w))); }) : []; };
+  let treffer = /^rezept$/i.test(m[2].trim()) ? [] : finde(m[2]);
+  if (!treffer.length) treffer = finde(m[1]); // „siehe Gewürzmischungen“ → Rezept „Lebkuchengewürz“
   if (!treffer.length) return '';
   treffer.sort((a, b) => (a[1].name || '').length - (b[1].name || '').length); // kürzester Name = Grundrezept
   return treffer[0][0];
