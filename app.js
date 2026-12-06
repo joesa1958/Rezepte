@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 25;
+const APP_VERSION = 26;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -598,9 +598,9 @@ function stepIngs(r) {
   const out = r.steps.map(() => []);
   if (!r.steps.length) return out;
   // „Orangen- und Zitronenschalen“: der Wortanfang vor dem Bindestrich zählt als Anfang einer Zutat
-  const stepWords = r.steps.map(t => new Set([...(String(t).match(/[A-Za-zÄÖÜäöüß]{2,}/g) || []).map(STAMM),
+  const stepWords = r.steps.map(t => new Set([...(String(t).match(/[A-Za-zÄÖÜäöüßàâéèêîïôûç]{2,}/g) || []).map(STAMM),
     ...(String(t).match(/[A-Za-zÄÖÜäöüß]{3,}(?=-\s)/g) || []).map(w => '-' + STAMM(w + 'x').slice(0, -1))]));
-  const wortKeys = txt => (txt.match(/[A-ZÄÖÜ][A-Za-zÄÖÜäöüß-]+/g) || []).flatMap(w => w.split('-')).map(STAMM).filter(w => w.length >= 2 && !KEINE_ZUTAT.has(w));
+  const wortKeys = txt => (txt.match(/[A-ZÄÖÜ][A-Za-zÄÖÜäöüßàâéèêîïôûç-]+/g) || []).flatMap(w => w.split('-')).map(STAMM).filter(w => w.length >= 2 && !KEINE_ZUTAT.has(w));
   // Zwischenüberschriften („Vorteig:“, „Für die Füllung:“): nennt ein Schritt die Überschrift, gehört die ganze Gruppe dorthin
   let head = '';
   const items = [];
