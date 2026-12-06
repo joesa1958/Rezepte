@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 40;
+const APP_VERSION = 41;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -876,16 +876,93 @@ function naehrEdit(r) {
     <div class="card naehr naehredit"><table><thead><tr><th></th><th>je 100 g</th><th>je ${esc(pw.replace(/^Person$/, 'Portion'))}</th></tr></thead><tbody>${row('Energie', 'kcal', 'kcal')}${row('Eiweiß', 'e', 'g')}${row('Fett', 'f', 'g')}${row('Kohlenhydrate', 'kh', 'g')}</tbody></table>
     ${r.nutrition ? '<button class="textbtn danger" data-act="nutDel">Nährwerte löschen</button>' : '<div class="hint">Leer lassen, wenn du keine Werte willst.</div>'}</div></section>`;
 }
+/* Rezept als PDF: mit jsPDF (lib/) im Browser erzeugen und über das Teilen-Menü weitergeben
+   (window.print() tut in der Home-Bildschirm-App auf dem iPhone nichts) */
+let jspdfLoad = null, pdfReady = null, pdfJsStarted = false;
+function loadJsPdf() {
+  if (!jspdfLoad) jspdfLoad = new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'lib/jspdf.umd.min.js'; s.onload = () => ok(window.jspdf.jsPDF); s.onerror = no; document.head.appendChild(s); });
+  return jspdfLoad;
+}
+const pdfTxt = t => String(t || '').replace(/⅓/g, '1/3').replace(/⅔/g, '2/3').replace(/[‐‑]/g, '-').replace(/[   ]/g, ' ').replace(/[^\x20-\x7e\xa0-\xff€–—„“”‚‘’…•\n]/g, '');
+async function pdfFoto(r) {
+  const src = r.photo && photoSrc(r.photo); if (!src) return null;
+  try {
+    const bmp = await createImageBitmap(await (await fetch(src)).blob());
+    const w = Math.min(1200, bmp.width), h = Math.round(bmp.height * w / bmp.width);
+    const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(bmp, 0, 0, w, h);
+    return { url: c.toDataURL('image/jpeg', .82), w, h };
+  } catch (e) { return null; }
+}
+async function recipePdf(id) {
+  const r = view.recipes[id], k = factor(r), n = servings[id] || r.serves, note = isNote(r);
+  const [JsPDF, foto] = await Promise.all([loadJsPdf(), pdfFoto(r)]);
+  const doc = new JsPDF({ unit: 'mm', format: 'a4' }), L = 18, W = 174, B = 280;
+  let y = 18;
+  const platz = h => { if (y + h > B) { doc.addPage(); y = 18; } };
+  const text = (t, x, w, size, style = 'normal', color = [28, 36, 33], lh = .45) => {
+    doc.setFont('helvetica', style); doc.setFontSize(size); doc.setTextColor(...color);
+    const lines = doc.splitTextToSize(pdfTxt(t), w); const h = size * lh;
+    lines.forEach(l => { platz(h); doc.text(l, x, y + h * .8); y += h; }); return lines.length;
+  };
+  const kopf = t => { y += 4; platz(14); text(t.toUpperCase(), L, W, 9, 'bold', [110, 110, 100]); y += 1.5; doc.setDrawColor(220, 216, 205); doc.line(L, y, L + W, y); y += 2.5; };
+  if (foto) { let h = W * foto.h / foto.w, w = W; if (h > 80) { h = 80; w = h * foto.w / foto.h; } doc.addImage(foto.url, 'JPEG', L, y, w, h); y += h + 6; }
+  text(r.name || 'Rezept', L, W, 20, 'bold', [28, 36, 33], .5); y += 1;
+  if (!note && r.serves) text(`Für ${n} ${mengeWort(r, n)}`, L, W, 11, 'normal', [90, 90, 85]);
+  if (!note && r.ingredients.length) {
+    kopf('Zutaten');
+    r.ingredients.forEach(t => {
+      const p = ingParts(t, k);
+      if (p.head) { y += 1.5; text(p.head, L, W, 10, 'bold', [90, 90, 85]); return; }
+      const y0 = y; if (p.qty) text(p.qty, L, 30, 11, 'bold', [37, 90, 125]); const y1 = y; y = y0;
+      text(p.rest, L + 32, W - 32, 11); y = Math.max(y, y1) + 1;
+    });
+  }
+  const steps = r.steps.filter(s => s.trim());
+  if (!note && steps.length) {
+    kopf('Zubereitung');
+    steps.forEach((s, i) => { platz(10); const y0 = y; text(String(i + 1) + '.', L, 8, 11, 'bold', [37, 90, 125]); y = y0; text(s, L + 8, W - 8, 11); y += 2; });
+  }
+  const nw = r.nutrition;
+  if (!note && nw && (nw.g100 || nw.port)) {
+    kopf('Nährwerte (ca.)');
+    const sp = [L + 60, L + 110], z = (o, key) => o && o[key] != null ? (key === 'kcal' ? Math.round(o[key]) + ' kcal' : String(Math.round(o[key] * 10) / 10).replace('.', ',') + ' g') : '';
+    const pw = 'je ' + (MENGE1[r.yieldUnit || 'Personen'] || r.yieldUnit || 'Portion').replace(/^Person$/, 'Portion');
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(110, 110, 100); platz(6);
+    if (nw.g100) doc.text('je 100 g', sp[0], y + 4, { align: 'right' }); if (nw.port) doc.text(pdfTxt(pw), sp[1], y + 4, { align: 'right' }); y += 6;
+    [['Energie', 'kcal'], ['Eiweiß', 'e'], ['Fett', 'f'], ['Kohlenhydrate', 'kh']].forEach(([lab, key]) => {
+      platz(6); doc.setFont('helvetica', 'normal'); doc.setFontSize(11); doc.setTextColor(28, 36, 33); doc.text(pdfTxt(lab), L, y + 4);
+      doc.setFont('helvetica', 'bold'); if (nw.g100) doc.text(z(nw.g100, key), sp[0], y + 4, { align: 'right' }); if (nw.port) doc.text(z(nw.port, key), sp[1], y + 4, { align: 'right' }); y += 6;
+    });
+  }
+  if (r.notes) { kopf(note ? 'Notiz' : 'Notizen'); text(r.notes, L, W, 10.5); }
+  const name = (r.name || 'Rezept').replace(/[\\/:*?"<>|]+/g, ' ').trim() + '.pdf';
+  return new File([doc.output('blob')], name, { type: 'application/pdf' });
+}
+async function sharePdf(file) {
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: file.name.replace(/\.pdf$/, '') }); return true; }
+    catch (e) { if (e && e.name === 'AbortError') return true; return false; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; document.body.appendChild(a); a.click(); a.remove(); return true;
+}
+async function pdfStart(id) {
+  toast('PDF wird erstellt …');
+  let file; try { file = await recipePdf(id); } catch (e) { toast('PDF konnte nicht erstellt werden'); return; }
+  if (await sharePdf(file)) return;
+  pdfReady = file; render(); // iPhone braucht für „Teilen“ einen neuen Tipp
+}
 function vRecipe(id) {
   const r = view.recipes[id], c = cat(r.cat), k = factor(r), n = servings[id] || r.serves;
   const src = photoSrc(r.photo), [bg, fg] = catColor(r.cat);
   const steps = r.steps.filter(s => s.trim()), note = isNote(r);
+  if (!pdfJsStarted) { pdfJsStarted = true; setTimeout(() => loadJsPdf().catch(() => { jspdfLoad = null; }), 1500); }
   return `<div class="screen">
+    ${pdfReady ? `<div class="notesheet" data-act="pdfClose"><div class="card pdfsheet"><b>PDF ist fertig</b><button class="primary" data-act="pdfShare">${I.share} Teilen / Sichern</button></div></div>` : ''}
     ${src && bigPhoto === id ? `<div class="bigphoto" data-act="photoClose"><img src="${esc(src)}" alt=""><span class="bigclose">Schließen</span></div>` : ''}
     <div class="rhero ${src ? 'zoomable' : 'nophoto'}" ${src ? 'data-act="photoBig"' : ''} style="${src ? `background-image:url('${esc(src)}')` : `background:${bg};color:${fg}`}">
       ${src ? '' : `<span class="rheroicon">${katSvg(symName(cat(r.cat)), 44)}</span>`}
       <div class="rherobar"><a class="pill round back1" href="#/kategorie/${encodeURIComponent(c ? c.id : '')}" aria-label="Zurück zu ${esc(c ? c.name : 'Rezepte')}">${I.back}</a>
-        <span class="herori"><button class="pill round" data-act="print" aria-label="Als PDF sichern oder drucken">${I.share}</button>${!note ? `<button class="pill round heart${r.planned ? ' on' : ''}" data-act="plan" aria-pressed="${r.planned ? 'true' : 'false'}" aria-label="${r.planned ? 'Nicht mehr für demnächst planen' : 'Für demnächst planen'}">${r.planned ? I.heartOn : I.heart}</button>` : ''}<a class="pill round" href="#/rezept/${encodeURIComponent(id)}/bearbeiten" aria-label="${note ? 'Notiz' : 'Rezept'} bearbeiten">${I.pen}</a></span></div>
+        <span class="herori"><button class="pill round" data-act="print" aria-label="Als PDF teilen">${I.share}</button>${!note ? `<button class="pill round heart${r.planned ? ' on' : ''}" data-act="plan" aria-pressed="${r.planned ? 'true' : 'false'}" aria-label="${r.planned ? 'Nicht mehr für demnächst planen' : 'Für demnächst planen'}">${r.planned ? I.heartOn : I.heart}</button>` : ''}<a class="pill round" href="#/rezept/${encodeURIComponent(id)}/bearbeiten" aria-label="${note ? 'Notiz' : 'Rezept'} bearbeiten">${I.pen}</a></span></div>
     </div>
     <main class="content">
       <h1 class="rtitle">${esc(r.name || 'Ohne Namen')}</h1>
@@ -1320,7 +1397,9 @@ document.addEventListener('click', e => {
     }
     case 'serves': { const rec = view.recipes[id]; servings[id] = Math.max(1, Math.min(99, (servings[id] || rec.serves) + +el.dataset.d)); if (servings[id] === rec.serves) delete servings[id]; render(); break; }
     case 'servesReset': delete servings[id]; render(); break;
-    case 'print': window.print(); break;
+    case 'print': pdfStart(id); break;
+    case 'pdfShare': { const f = pdfReady; pdfReady = null; render(); if (f) sharePdf(f); break; }
+    case 'pdfClose': pdfReady = null; render(); break;
     case 'nutDel': commit({ t: 'setRecipe', id: route().id, patch: { nutrition: null } }); toast('Nährwerte gelöscht'); break;
     case 'copyRecipe': copyRecipe(id); break;
     case 'cookedDel': commit({ t: 'setCooked', id, date: null }, true); render(); toast('Datum gelöscht'); break;

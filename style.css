@@ -693,3 +693,5 @@ textarea.tnotesview:focus { background: var(--bg); border-radius: 8px; box-shado
   .grouptitle { color: #333 !important; }
   a { color: inherit !important; text-decoration: none !important; }
 }
+.pdfsheet { width: 100%; max-width: 420px; padding: 18px; display: grid; gap: 14px; text-align: center; font-size: 17px; }
+.pdfsheet .primary { display: flex; align-items: center; justify-content: center; gap: 8px; }
