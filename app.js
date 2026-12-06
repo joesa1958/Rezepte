@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 18;
+const APP_VERSION = 19;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -538,19 +538,26 @@ function cookSeq(r, tab) { // abzuhakende Punkte: Zutaten ohne Zwischenüberschr
   return r.steps.map((t, i) => ({ key: runKey(i, t), i, text: t, n: i + 1 }));
 }
 /* Welche Zutaten gehören zu welchem Schritt? Erkannt an den Hauptwörtern (groß geschrieben) des Zutatennamens.
-   Jede Zutat steht beim ersten Schritt, der sie nennt; Zutaten ohne Treffer beim ersten Schritt. */
+   Jede Zutat steht beim ersten Schritt, der sie nennt. Zusammengesetzte Wörter zählen auch über ihr Ende
+   („Haselnüsse“ passt zu „Nüsse“, „Lebkuchengewürz“ zu „Gewürz“). Ohne Treffer: bei keinem Schritt. */
+const ZUTAT_AUCH = { kuvertür: ['schokolad', 'glasur', 'guss'], ei: ['eier'], eigelb: ['eier', 'eigelb'], eiweiß: ['eiweiß', 'eischne', 'schne'] };
+const passt = (k, w) => w === k || (w[0] === '-' && k.startsWith(w.slice(1))) || (k.length >= 4 && w.startsWith(k)) || (ZUTAT_AUCH[k] || []).some(a => w.startsWith(a));
+const passtEnde = (k, w) => w[0] !== '-' && w.length >= 4 && k.endsWith(w);
 const STAMM = w => w.toLowerCase().replace(/(en|er|n|e|s)$/, '');
 const KEINE_ZUTAT = new Set(['für', 'zum', 'etwa', 'ca', 'stück', 'prise', 'teig', 'füllung', 'guss', 'glasur', 'soße', 'sauce', 'deko']);
 function stepIngs(r) {
   const out = r.steps.map(() => []);
   if (!r.steps.length) return out;
-  const stepWords = r.steps.map(t => new Set((String(t).match(/[A-Za-zÄÖÜäöüß]{2,}/g) || []).map(STAMM)));
+  // „Orangen- und Zitronenschalen“: der Wortanfang vor dem Bindestrich zählt als Anfang einer Zutat
+  const stepWords = r.steps.map(t => new Set([...(String(t).match(/[A-Za-zÄÖÜäöüß]{2,}/g) || []).map(STAMM),
+    ...(String(t).match(/[A-Za-zÄÖÜäöüß]{3,}(?=-\s)/g) || []).map(w => '-' + w.toLowerCase())]));
   r.ingredients.forEach(t => {
     const p = ingParts(t); if (p.head) return;
     const name = String(p.rest).replace(/\(.*?\)/g, ' ').split(/[,;]| oder | zum | für /)[0];
     const keys = (name.match(/[A-ZÄÖÜ][A-Za-zÄÖÜäöüß-]+/g) || []).flatMap(w => w.split('-')).map(STAMM).filter(w => w.length >= 2 && !KEINE_ZUTAT.has(w));
-    let i = keys.length ? stepWords.findIndex(ws => keys.some(k => [...ws].some(w => w === k || (k.length >= 4 && w.startsWith(k))))) : -1;
-    out[i < 0 ? 0 : i].push(t);
+    const such = f => keys.length ? stepWords.findIndex(ws => keys.some(k => [...ws].some(w => f(k, w)))) : -1;
+    let i = such(passt); if (i < 0) i = such(passtEnde);
+    if (i >= 0) out[i].push(t);
   });
   return out;
 }
@@ -817,7 +824,7 @@ function vCats() {
   </div>`;
 }
 
-/* Kochen: Walze wie beim Packen in der Reisen-App */
+/* Kochen: Zutaten-Karte zum Abhaken, Zubereitung als Karteikarten (wischen links/rechts) */
 function vCook(id) {
   const r = view.recipes[id], run = runOf(id), tab = run.tab, k = factor(r);
   const seq = cookSeq(r, tab), done = new Set(run.done[tab]);
@@ -827,7 +834,7 @@ function vCook(id) {
   if (!seq.length) return `<div class="screen"><div class="run">${head}<div class="cooktitle">${esc(r.name)}</div>${tabs}
     <div class="finished"><div class="sub">${tab === 'z' ? 'Keine Zutaten eingetragen.' : 'Keine Schritte eingetragen.'}</div></div></div></div>`;
   const allDone = seq.every(x => done.has(x.key));
-  if (allDone && !run.review) {
+  if (allDone && !run.review && tab === 's') {
     const other = tab === 'z' ? cookSeq(r, 's') : [];
     return `<div class="screen"><div class="run">${head}<div class="cooktitle">${esc(r.name)}</div>${tabs}
       <div class="finished"><div class="badge">${I.tick(44, '#fff', 1.8)}</div>
@@ -838,32 +845,35 @@ function vCook(id) {
       <div class="runlinks"><button class="later" data-act="cookReset">${tab === 'z' ? 'Zutaten neu abhaken' : 'Noch einmal von vorn'}</button></div>
     </div></div>`;
   }
-  let ci = Math.max(0, Math.min(seq.length - 1, run.cur[tab] || 0));
-  const prev = wheelPos[id + tab]; wheelPos[id + tab] = ci;
-  const shift = prev == null ? 0 : Math.max(-2, Math.min(2, ci - prev));
-  const cls = { '-2': 'wm2', '-1': 'wm1', '0': 'w0', '1': 'wp1', '2': 'wp2' };
-  const cur = seq[ci];
-  const slots = [-2, -1, 0, 1, 2].map(o => {
-    const x = seq[ci + o];
-    if (!x) return `<div class="wslot ${cls[o]}" aria-hidden="true"></div>`;
-    const d = done.has(x.key);
-    if (o === 0) {
-      if (tab === 'z') { const p = ingParts(x.text, k); return `<div class="wslot w0 ${d ? 'isdone' : ''}">${x.head ? `<span class="whead">${esc(x.head)}</span>` : ''}${p.qty ? `<span class="wqty">${esc(p.qty)}</span>` : ''}<span class="wtext">${esc(p.rest)}</span></div>`; }
-      { const g = garList(r.steps)[x.i]; return `<div class="wslot w0 step ${g ? 'garstep' : ''} ${d ? 'isdone' : ''}"><span class="whead">Schritt ${x.n} von ${seq.length}</span>${g ? garHtml(g) : ''}${stepIngHtml(stepIngs(r)[x.i], k)}<span class="wtext">${esc(x.text)}</span></div>`; }
-    }
-    return `<button class="wslot ${cls[o]} ${d ? 'isdone' : ''}" data-act="cookJump" data-i="${ci + o}">${d ? `<span class="wtick">${I.tick(16, 'currentColor', 2.4)}</span>` : ''}<span class="wtext">${esc(label(x))}</span></button>`;
-  }).join('');
-  const pct = Math.round(seq.filter(x => done.has(x.key)).length / seq.length * 100);
+  const count = `<span class="count" style="padding:0 6px">`;
+  if (tab === 'z') {
+    let lastHead = '';
+    const rows = seq.map((x, i) => { const p = ingParts(x.text, k); let h = '';
+      if (x.head && x.head !== lastHead) { lastHead = x.head; h = `<div class="zhead">${esc(x.head)}</div>`; }
+      return `${h}<button class="zrow ${done.has(x.key) ? 'isdone' : ''}" data-act="cookToggle" data-i="${i}"><span class="zbox">${I.tick(16, '#fff', 2.6)}</span>${p.qty ? `<span class="zqty">${esc(p.qty)}</span>` : ''}<span class="ztext">${esc(p.rest)}</span></button>`; }).join('');
+    const other = cookSeq(r, 's');
+    return `<div class="screen"><div class="run">${head}<div class="cooktitle">${esc(r.name)}</div>${tabs}
+      <div class="current zcard"><div class="card zlist">${rows}</div></div>
+      ${other.length ? `<button class="done-btn" data-act="cookTab" data-tab="s">Zur Zubereitung ${I.arrow}</button>` : `<button class="done-btn" data-act="cookFinish">Fertig gekocht</button>`}
+      <div class="runlinks"><button class="later" data-act="cookReset">Alle Haken entfernen</button></div>
+    </div></div>`;
+  }
+  const ci = Math.max(0, Math.min(seq.length - 1, run.cur[tab] || 0)), x = seq[ci], d = done.has(x.key);
+  const g = garList(r.steps)[x.i], slide = cardSlide; cardSlide = '';
+  const dots = seq.length <= 24 ? `<div class="kdots">${seq.map((y, i) => `<button class="kdot ${i === ci ? 'on' : ''} ${done.has(y.key) ? 'isdone' : ''}" data-act="cookJump" data-i="${i}" aria-label="Schritt ${i + 1}"></button>`).join('')}</div>` : '';
   return `<div class="screen"><div class="run">${head}
     <div class="cooktitle">${esc(r.name)}</div>${tabs}
-    <div class="progress"><div style="width:${pct}%"></div></div>
-    <div class="current wheelwrap"><div class="wheel${shift ? ' roll' : ''}" style="--from:${shift * 46}px">${slots}</div></div>
-    ${done.has(cur.key) ? `<button class="done-btn undo" data-act="cookUndo">Wieder offen</button>`
-      : `<button class="done-btn" data-act="cookDone">${I.tick(22, '#fff', 2)} ${tab === 'z' ? 'Habe ich' : 'Erledigt'}</button>`}
+    <div class="current kwrap"><div class="kcard step ${g ? 'garstep' : ''} ${x.text.length > 220 ? 'long' : ''} ${d ? 'isdone' : ''} ${slide}">
+      <span class="whead">Schritt ${ci + 1} von ${seq.length}${d ? ' · erledigt' : ''}</span>${g ? garHtml(g) : ''}${stepIngHtml(stepIngs(r)[x.i], k)}<div class="ktext">${esc(x.text)}</div>
+    </div></div>
+    ${dots}
+    ${d ? `<button class="done-btn undo" data-act="cookUndo">Wieder offen</button>`
+      : `<button class="done-btn" data-act="cookDone">${I.tick(22, '#fff', 2)} Erledigt</button>`}
     <div class="runlinks"><button class="later" data-act="cookStep" data-d="-1" ${ci ? '' : 'disabled style="opacity:.4"'}>${I.back} Zurück</button>
       <button class="later" data-act="cookStep" data-d="1" ${ci < seq.length - 1 ? '' : 'disabled style="opacity:.4"'}>Weiter ›</button></div>
   </div></div>`;
 }
+let cardSlide = '';
 const wheelPos = {};
 
 function vLogin() {
@@ -1110,7 +1120,7 @@ function newRecipe(catId) {
   location.hash = '#/rezept/' + id + '/bearbeiten';
   setTimeout(() => { const n = $('#f-name'); if (n) n.focus(); }, 80);
 }
-function cookMove(id, to) { const run = runOf(id); run.cur[run.tab] = to; run.review = false; saveRuns(); render(); }
+function cookMove(id, to) { const run = runOf(id); const from = run.cur[run.tab] || 0; if (to !== from) cardSlide = to > from ? 'from-right' : 'from-left'; run.cur[run.tab] = to; run.review = false; saveRuns(); render(); }
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if (!el) return;
   const r = route(), id = r.id, act = el.dataset.act;
@@ -1169,11 +1179,16 @@ document.addEventListener('click', e => {
     case 'cookTab': { const run = runOf(id); run.tab = el.dataset.tab; run.review = false; saveRuns(); render(); break; }
     case 'cookStep': { const run = runOf(id), seq = cookSeq(view.recipes[id], run.tab); cookMove(id, Math.max(0, Math.min(seq.length - 1, (run.cur[run.tab] || 0) + +el.dataset.d))); break; }
     case 'cookJump': cookMove(id, +el.dataset.i); break;
+    case 'cookToggle': { const run = runOf(id), seq = cookSeq(view.recipes[id], 'z'), x = seq[+el.dataset.i]; if (!x) break;
+      const on = !run.done.z.includes(x.key); run.done.z = on ? [...run.done.z, x.key] : run.done.z.filter(k => k !== x.key); saveRuns();
+      el.classList.toggle('isdone', on); if (on && navigator.vibrate) navigator.vibrate(10);
+      const c = document.querySelector('.run .count'); if (c) c.textContent = `${run.done.z.filter(k => seq.some(y => y.key === k)).length} / ${seq.length}`; break; }
     case 'cookDone': {
       const run = runOf(id), tab = run.tab, seq = cookSeq(view.recipes[id], tab), ci = Math.min(run.cur[tab] || 0, seq.length - 1);
       if (!run.done[tab].includes(seq[ci].key)) run.done[tab].push(seq[ci].key);
       const done = new Set(run.done[tab]);
       let next = ci; for (let k = 1; k <= seq.length; k++) { const j = (ci + k) % seq.length; if (!done.has(seq[j].key)) { next = j; break; } }
+      if (next !== ci) cardSlide = next > ci ? 'from-right' : 'from-left';
       run.cur[tab] = next; run.review = false; saveRuns();
       if (navigator.vibrate) navigator.vibrate(15);
       render(); break;
@@ -1320,6 +1335,7 @@ function wEnd() {
 }
 document.addEventListener('touchstart', e => {
   const w = e.target.closest && e.target.closest('.wheelwrap'); if (!w || e.touches.length !== 1) return;
+  const card = e.target.closest('.w0'); if (card && card.scrollHeight > card.clientHeight + 2) return; // langer Schritt: Karte selbst scrollen
   if (wCoast) { clearTimeout(wCoast); wCoast = null; }
   const t = e.target, y = e.touches[0].clientY;
   wDrag = { t, y, ly: y, lt: e.timeStamp, vy: 0, used: 0, moved: false };
@@ -1327,6 +1343,26 @@ document.addEventListener('touchstart', e => {
   t.addEventListener('touchend', wEnd); t.addEventListener('touchcancel', wEnd);
 }, { passive: true });
 document.addEventListener('click', e => { if (wSwallow && e.target.closest && e.target.closest('.wheelwrap')) { e.stopPropagation(); e.preventDefault(); } }, true);
+
+/* Karteikarten: nach links/rechts wischen = nächster/voriger Schritt; hoch/runter scrollt die Karte */
+let kSwipe = null;
+document.addEventListener('touchstart', e => {
+  const c = e.target.closest && e.target.closest('.kwrap'); if (!c || e.touches.length !== 1) return;
+  kSwipe = { x: e.touches[0].clientX, y: e.touches[0].clientY, dir: null, card: c.querySelector('.kcard') };
+}, { passive: true });
+document.addEventListener('touchmove', e => {
+  const k = kSwipe; if (!k) return;
+  const dx = e.touches[0].clientX - k.x, dy = e.touches[0].clientY - k.y;
+  if (!k.dir && Math.hypot(dx, dy) > 10) k.dir = Math.abs(dx) > Math.abs(dy) ? 'h' : 'v';
+  if (k.dir === 'h' && k.card) { e.preventDefault(); k.card.style.transition = 'none'; k.card.style.transform = `translateX(${dx}px) rotate(${dx / 60}deg)`; k.dx = dx; }
+}, { passive: false });
+document.addEventListener('touchend', () => {
+  const k = kSwipe; kSwipe = null; if (!k || k.dir !== 'h' || !k.card) return;
+  const r = route(), run = runOf(r.id), seq = cookSeq(view.recipes[r.id], 's'), ci = run.cur.s || 0;
+  const to = k.dx < -60 ? ci + 1 : k.dx > 60 ? ci - 1 : ci;
+  if (to !== ci && to >= 0 && to < seq.length) { cookMove(r.id, to); return; }
+  k.card.style.transition = 'transform .2s ease'; k.card.style.transform = '';
+});
 
 /* Kategorien per Griff verschieben */
 let catDrag = null;
