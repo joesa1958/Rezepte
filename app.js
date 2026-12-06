@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 24;
+const APP_VERSION = 25;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -573,22 +573,27 @@ function cookSeq(r, tab) { // abzuhakende Punkte: Zutaten ohne Zwischenüberschr
 /* Welche Zutaten gehören zu welchem Schritt? Erkannt an den Hauptwörtern (groß geschrieben) des Zutatennamens.
    Jede Zutat steht beim ersten Schritt, der sie nennt. Zusammengesetzte Wörter zählen auch über ihr Ende
    („Haselnüsse“ passt zu „Nüsse“, „Lebkuchengewürz“ zu „Gewürz“). Ohne Treffer: bei keinem Schritt. */
-const ZUTAT_AUCH = { kuvertur: ['schokolad', 'glasur', 'guss'], ei: ['eier'], eigelb: ['eier', 'eigelb'], eiweiß: ['eiweiß', 'eischne', 'schne'] };
+const ZUTAT_AUCH = { kuvertur: ['schokolad', 'glasur', 'guss'], ei: ['eier', 'eiweiß', 'eigelb'], eigelb: ['eier', 'eigelb'], eiweiß: ['eiweiß', 'eischne', 'schne'] };
 const passt = (k, w) => w === k || (w[0] === '-' && k.startsWith(w.slice(1))) || (k.length >= 4 && w.startsWith(k)) || (ZUTAT_AUCH[k] || []).some(a => w.startsWith(a));
-const passtEnde = (k, w) => w[0] !== '-' && (w.length >= 3 || w === 'ol') && (k.endsWith(w) || (w.length >= 5 && k.startsWith(w)));
-const STAMM = w => w.toLowerCase().replace(/ä/g, 'a').replace(/ö/g, 'o').replace(/ü/g, 'u').replace(/(en|er|n|e|s)$/, '');
+// Grundwort am Ende zählt zuerst („Lebkuchengewürz“ → „Gewürz“), dann Wortanfang („Hackfleisch“ → „Hack“)
+const passtEnde = (k, w) => w[0] !== '-' && (w.length >= 3 || w === 'ol') && (k.endsWith(w) || (k.length >= 5 && w.endsWith(k)));
+const passtStart = (k, w) => w[0] !== '-' && w.length >= 4 && k.startsWith(w);
+/* gleicher Wortanfang von mindestens 7 Buchstaben („Vanillestange“ – „Vanilleschote“, „Hähnchenunterschenkel“ – „Hähnchenschenkel“) */
+const passtAnfang = (k, w) => { if (w[0] === '-' || k.length < 7 || w.length < 7) return false; let i = 0; while (i < k.length && k[i] === w[i]) i++; return i >= 7; };
+const NORM = w => w.toLowerCase().replace(/ä/g, 'a').replace(/ö/g, 'o').replace(/ü/g, 'u').replace(/[éèê]/g, 'e').replace(/[îï]/g, 'i').replace(/[âà]/g, 'a');
+const STAMM = w => NORM(w).replace(/(en|er|n|e|s)$/, '');
 const KEINE_ZUTAT = new Set(['fur', 'zum', 'etwa', 'ca', 'stuck', 'pris', 'teig', 'fullung', 'guss', 'glasur', 'soß', 'sauc', 'deko', 'den', 'di', 'da']);
 /* Sammelwörter im Schritt („Gewürze“, „Gemüse“, „Kräuter“, „Früchte“) stehen für passende Zutaten */
 const SAMMEL = {
-  gewurz: /gewurz|salz|pfeff|zimt|nelk|wacholder|lorbeer|piment|kardamom|muskat|anis|koriand|kummel|cumin|paprika|chili|curry|majoran|vanill|ingw|macis|senfkorn|pfefferkorn|cayenn/,
+  gewurz: /gewurz|thymian|rosmarin|petersili|dill|beifu|salbei|oregano|knoblauch|korner|salz|pfeff|zimt|nelk|wacholder|lorbeer|piment|kardamom|muskat|anis|koriand|kummel|cumin|paprika|chili|curry|majoran|vanill|ingw|macis|senfkorn|pfefferkorn|cayenn/,
   kraut: /thymian|rosmarin|petersili|dill|schnittlauch|majoran|beifu|basilikum|salbei|oregano|kerbel|estragon|minz/,
-  gemus: /zwiebel|karott|mohr|sellerie|lauch|porree|knoblauch|paprika|zucchini|auberg|petersilienwurz|pastinak|tomat|schalott/,
+  gemus: /suppengrun|zwiebel|karott|mohr|sellerie|lauch|porree|knoblauch|paprika|zucchini|auberg|petersilienwurz|pastinak|tomat|schalott/,
   frucht: /frucht|apfel|birn|orang|quitt|mandarin|pflaum|aprikos|pfirsich|kirsch|beer|zitron/,
   obst: /frucht|apfel|birn|orang|quitt|mandarin|pflaum|aprikos|pfirsich|kirsch|beer/,
   mehl: /mehl|griess|grieß/,
 };
 /* Schritte wie „Alle übrigen Zutaten zugeben“ bekommen alles, was sonst keinem Schritt zugeordnet ist */
-const ALLE_ZUTATEN = /(alle|übrigen?|restlichen?|sämtliche)\s+(\S+\s+)?zutaten|rest der zutaten|restzutaten|zutaten\s+(mischen|vermischen|verrühren|vermengen|verkneten|kneten|in\b)|(vorteig|hauptteig|teig)zutaten|die zutaten\b/i;
+const ALLE_ZUTATEN = /(alle|übrigen?|restlichen?|sämtliche|andere[n]?)\s+(\S+\s+)?zutaten|alle packungen|rest der zutaten|restzutaten|zutaten\s+(mischen|vermischen|verrühren|vermengen|verkneten|kneten|in\b)|(vorteig|hauptteig|teig)zutaten|die zutaten\b/i;
 function stepIngs(r) {
   const out = r.steps.map(() => []);
   if (!r.steps.length) return out;
@@ -612,9 +617,10 @@ function stepIngs(r) {
     if (head in headStep) { out[headStep[head]].push(t); return; }
     const name = String(p.rest).replace(/\(.*?\)/g, ' ').split(/[,;]| oder | zum | für /)[0];
     let keys = wortKeys(name); if (!keys.length) keys = wortKeys(String(p.rest));
-    const such = f => keys.length ? stepWords.findIndex(ws => keys.some(k => [...ws].some(w => f(k, w)))) : -1;
-    let i = such(passt); if (i < 0) i = such(passtEnde);
-    if (i < 0) { const all = keys.join(' ') + ' ' + STAMM(String(p.rest)); i = stepWords.findIndex(ws => [...ws].some(w => SAMMEL[w] && SAMMEL[w].test(all))); }
+    const alle = wortKeys(String(p.rest)); // auch Alternativen („… oder Vanillezucker“, „alternativ: Gemüsebrühe“)
+    const such = (f, ks = keys) => ks.length ? stepWords.findIndex(ws => ks.some(k => [...ws].some(w => f(k, w)))) : -1;
+    let i = -1; for (const [f, ks] of [[passt, keys], [passtEnde, keys], [passtStart, keys], [passt, alle], [passtEnde, alle], [passtStart, alle], [passtAnfang, alle]]) { if (i < 0) i = such(f, ks); }
+    if (i < 0) { const all = alle.join(' ') + ' ' + NORM(String(p.rest)); i = stepWords.findIndex(ws => [...ws].some(w => SAMMEL[w] && SAMMEL[w].test(all))); }
     if (i >= 0) out[i].push(t); else rest.push(t);
   });
   const ga = r.steps.findIndex(t => ALLE_ZUTATEN.test(t));
