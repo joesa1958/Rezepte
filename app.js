@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 36;
+const APP_VERSION = 37;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -672,6 +672,18 @@ function stepIngs(r) {
       return { i: stepWords.findIndex((ws, j) => j >= from && !lager[j] && [...ws].some(w => SAMMEL[w] && SAMMEL[w].test(all))), direkt: false };
     };
     return { ...such(), such, keys };
+  });
+  // Gleiche Zutat mehrmals („250 ml lauwarme Milch“, „30 ml kalte Milch“): das Eigenschaftswort entscheidet über den Schritt
+  items.forEach((x, n) => {
+    const f = funde[n]; if (!f.keys || !f.keys.length) return;
+    const adjOf = t => (String(t).match(/(?:^|\s)([a-zäöüß]{4,})(?=\s)/g) || []).map(w => NORM(w.trim()).slice(0, 4));
+    const dup = items.filter((y, m) => m !== n && funde[m].keys && funde[m].keys.some(k => f.keys.includes(k)));
+    if (!dup.length) return;
+    const fremdAdj = new Set(dup.flatMap(y => adjOf(y.p.rest)));
+    const adj = adjOf(x.p.rest).filter(a => !fremdAdj.has(a));
+    if (!adj.length) return;
+    const j = r.steps.findIndex((t, i) => { const tn = NORM(t); return adj.some(a => new RegExp('\\b' + a).test(tn)) && f.keys.some(k => [...stepWords[i]].some(w => gleich(k, w))); });
+    if (j >= 0) { f.i = j; f.fest = true; }
   });
   // Gruppen: Zutaten, die es auch in einer anderen Gruppe gibt (Zwiebeln für Brühe und Eintopf), Allerweltszutaten
   // (Wasser, Salz …) und solche ohne Treffer werden erst ab dem Schritt gesucht, in dem die Gruppe beginnt
