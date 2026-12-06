@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 33;
+const APP_VERSION = 34;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -406,7 +406,14 @@ function ingParts(text, k = 1) {
   const a = parseNum(m[2]), b = m[4] ? parseNum(m[4]) : NaN;
   if (isNaN(a)) return { qty: '', rest: t };
   const u = m[5] ? m[5].trim() : '';
-  const mu = k !== 1 && METRISCH[u.replace(/\.$/, '')];
+  const mu0 = METRISCH[u.replace(/\.$/, '')];
+  if (mu0 && mu0[0] === 'ml') {
+    /* Flüssigkeiten immer in ml (Jörg: „1.000 ml“ statt Liter), ab 1000 mit Tausenderpunkt */
+    const f = mu0[2], va = a * f * k, vb = m[4] ? b * f * k : NaN;
+    const fm = v => { const r = v >= 1000 ? Math.round(v / 50) * 50 : Number(metrKlein(v)); return r.toLocaleString('de-DE'); };
+    return { qty: (m[1] || '') + fm(va) + (m[4] ? '–' + fm(vb) : '') + ' ml', rest: t.slice(m[0].length) };
+  }
+  const mu = k !== 1 && mu0;
   if (mu) {
     /* Gewicht/Volumen: in g bzw. ml rechnen, dann passende Einheit wählen (unter 1 kg → g, ganze Zahlen) */
     const [base, big, f] = mu, va = a * f * k, vb = m[4] ? b * f * k : NaN;
@@ -417,10 +424,10 @@ function ingParts(text, k = 1) {
   }
   const loeffel = k !== 1 && /^(EL|TL)$/i.test(u) && { EL: 3, TL: 1 }[u.toUpperCase()];
   if (loeffel) {
-    /* Löffel: auf ½ runden; unter 1 EL in TL, unter ½ TL wird es „1 Prise“ */
+    /* Löffel: auf ½ runden, unter 1 EL in TL, mindestens 1 TL */
     const va = a * loeffel * k, vb = m[4] ? b * loeffel * k : NaN, top = isNaN(vb) ? va : vb;
-    const half = v => fmtNum(Math.max(.5, Math.round(v * 2) / 2));
-    if (top < .5) return { qty: '1 Prise', rest: t.slice(m[0].length) };
+    /* Jörg: kleiner als 1 TL macht keinen Sinn → mindestens 1 TL */
+    const half = v => fmtNum(Math.max(1, Math.round(v * 2) / 2));
     const inEL = loeffel === 3 && top >= 3, d = inEL ? 3 : 1;
     return { qty: (m[1] || '') + half(va / d) + (m[4] ? '–' + half(vb / d) : '') + (inEL ? ' EL' : ' TL'), rest: t.slice(m[0].length) };
   }
