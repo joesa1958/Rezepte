@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 17;
+const APP_VERSION = 18;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -537,6 +537,27 @@ function cookSeq(r, tab) { // abzuhakende Punkte: Zutaten ohne Zwischenüberschr
   if (tab === 'z') { let head = ''; return r.ingredients.map((t, i) => { const p = ingParts(t); if (p.head) { head = p.head; return null; } return { key: runKey(i, t), i, text: t, head }; }).filter(Boolean); }
   return r.steps.map((t, i) => ({ key: runKey(i, t), i, text: t, n: i + 1 }));
 }
+/* Welche Zutaten gehören zu welchem Schritt? Erkannt an den Hauptwörtern (groß geschrieben) des Zutatennamens.
+   Jede Zutat steht beim ersten Schritt, der sie nennt; Zutaten ohne Treffer beim ersten Schritt. */
+const STAMM = w => w.toLowerCase().replace(/(en|er|n|e|s)$/, '');
+const KEINE_ZUTAT = new Set(['für', 'zum', 'etwa', 'ca', 'stück', 'prise', 'teig', 'füllung', 'guss', 'glasur', 'soße', 'sauce', 'deko']);
+function stepIngs(r) {
+  const out = r.steps.map(() => []);
+  if (!r.steps.length) return out;
+  const stepWords = r.steps.map(t => new Set((String(t).match(/[A-Za-zÄÖÜäöüß]{2,}/g) || []).map(STAMM)));
+  r.ingredients.forEach(t => {
+    const p = ingParts(t); if (p.head) return;
+    const name = String(p.rest).replace(/\(.*?\)/g, ' ').split(/[,;]| oder | zum | für /)[0];
+    const keys = (name.match(/[A-ZÄÖÜ][A-Za-zÄÖÜäöüß-]+/g) || []).flatMap(w => w.split('-')).map(STAMM).filter(w => w.length >= 2 && !KEINE_ZUTAT.has(w));
+    let i = keys.length ? stepWords.findIndex(ws => keys.some(k => [...ws].some(w => w === k || (k.length >= 4 && w.startsWith(k))))) : -1;
+    out[i < 0 ? 0 : i].push(t);
+  });
+  return out;
+}
+function stepIngHtml(list, k) {
+  if (!list || !list.length) return '';
+  return `<span class="stepings">${list.map(t => { const p = ingParts(t, k); return `<span class="sting">${p.qty ? `<b>${esc(p.qty)}</b> ` : ''}${esc(p.rest)}</span>`; }).join('')}</span>`;
+}
 function runOf(id) {
   const run = runs[id] || (runs[id] = { tab: 'z', done: { z: [], s: [] }, cur: { z: 0, s: 0 }, at: Date.now() });
   if (Date.now() - (run.at || 0) > 18 * 3600e3) { run.done = { z: [], s: [] }; run.cur = { z: 0, s: 0 }; run.tab = 'z'; } // am nächsten Tag frisch anfangen
@@ -697,7 +718,7 @@ function vRecipe(id) {
       ${r.ingredients.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">Zutaten</span></div>
         <ul class="card inglist">${r.ingredients.map(t => ingHtml(t, k)).join('')}</ul></section>` : ''}
       ${steps.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">Zubereitung</span></div>
-        ${preheatHtml(steps)}<ol class="card steplist">${(gl => steps.map((s, i) => { const g = gl[i]; return `<li class="${g ? 'garstep' : ''}"><span class="stepn">${i + 1}</span><span class="stepbody">${g ? garHtml(g) : ''}<span class="steptext">${linkify(s)}</span></span></li>`; }).join(''))(garList(steps))}</ol></section>` : ''}
+        ${preheatHtml(steps)}<ol class="card steplist">${((gl, si) => steps.map((s, i) => { const g = gl[i]; return `<li class="${g ? 'garstep' : ''}"><span class="stepn">${i + 1}</span><span class="stepbody">${g ? garHtml(g) : ''}${stepIngHtml(si[i], k)}<span class="steptext">${linkify(s)}</span></span></li>`; }).join(''))(garList(steps), stepIngs(r))}</ol></section>` : ''}
       ${!note && r.notes ? `<section class="group"><div class="grouphead"><span class="grouptitle">Notizen</span></div><div class="card"><div class="para notes">${linkify(r.notes)}</div></div></section>` : ''}
       ${r.pdf && !note ? `<section class="group"><div class="grouphead"><span class="grouptitle">Original</span></div>${pdfCard(r)}</section>` : ''}
       ${r.source ? `<section class="group"><div class="grouphead"><span class="grouptitle">Quelle</span></div><div class="card"><a class="row" href="${esc(linkHref(r.source))}" target="_blank" rel="noopener">${I.link}<span class="label">${esc(/^(https?:|www\.)/i.test(r.source) ? linkShort(r.source) : r.source)}</span><span class="chev">${I.chev}</span></a></div></section>` : ''}
@@ -828,7 +849,7 @@ function vCook(id) {
     const d = done.has(x.key);
     if (o === 0) {
       if (tab === 'z') { const p = ingParts(x.text, k); return `<div class="wslot w0 ${d ? 'isdone' : ''}">${x.head ? `<span class="whead">${esc(x.head)}</span>` : ''}${p.qty ? `<span class="wqty">${esc(p.qty)}</span>` : ''}<span class="wtext">${esc(p.rest)}</span></div>`; }
-      { const g = garList(r.steps)[x.i]; return `<div class="wslot w0 step ${g ? 'garstep' : ''} ${d ? 'isdone' : ''}"><span class="whead">Schritt ${x.n} von ${seq.length}</span>${g ? garHtml(g) : ''}<span class="wtext">${esc(x.text)}</span></div>`; }
+      { const g = garList(r.steps)[x.i]; return `<div class="wslot w0 step ${g ? 'garstep' : ''} ${d ? 'isdone' : ''}"><span class="whead">Schritt ${x.n} von ${seq.length}</span>${g ? garHtml(g) : ''}${stepIngHtml(stepIngs(r)[x.i], k)}<span class="wtext">${esc(x.text)}</span></div>`; }
     }
     return `<button class="wslot ${cls[o]} ${d ? 'isdone' : ''}" data-act="cookJump" data-i="${ci + o}">${d ? `<span class="wtick">${I.tick(16, 'currentColor', 2.4)}</span>` : ''}<span class="wtext">${esc(label(x))}</span></button>`;
   }).join('');

@@ -602,3 +602,10 @@ textarea.tnotesview:focus { background: var(--bg); border-radius: 8px; box-shado
 .ingrow .iconbtn.small { width: 36px; }
 .ingrow .draghandle { width: 36px; }
 .ingrow textarea.ing-n { font-size: 16px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--bg); color: var(--ink); }
+
+/* v18: Zutaten im passenden Schritt */
+.stepings { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 8px; }
+.sting { font-size: 14px; line-height: 1.3; padding: 4px 9px; border-radius: 999px; background: rgba(44, 84, 120, .09); color: var(--ink, #1d2a24); }
+.sting b { color: #2c5478; font-weight: 700; }
+.w0.step .stepings { margin: 4px 0 10px; justify-content: center; }
+.w0.step .sting { font-size: 17px; padding: 6px 12px; }
