@@ -651,3 +651,6 @@ textarea.tnotesview:focus { background: var(--bg); border-radius: 8px; box-shado
 /* v21: Wartezeit-Hinweis ohne Gerät */
 .kcard .gar .garrow { justify-content: center; }
 .kcard .garchip { font-size: 18px; min-height: 34px; padding: 3px 12px; border-radius: 17px; }
+/* v22: Thermomix-Marker */
+.gardev.tmdev { display: inline-flex; flex: 0 0 auto; width: auto; font-weight: 800; letter-spacing: .04em; color: #2f6b4f; background: rgba(47, 107, 79, .12); border-radius: 8px; padding: 2px 8px; }
+.gar .garrow { flex-wrap: wrap; gap: 6px; }
