@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 20;
+const APP_VERSION = 21;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -523,6 +523,15 @@ const GAR_ICON = {
 };
 const garHtml = list => `<div class="gar">${list.map(g => `<div class="garrow"><span class="gardev">${g.dev === 'Herd' ? GAR_ICON.Herd : GAR_ICON.oven}${esc(g.dev)}${g.mode ? ` · ${esc(g.mode)}` : ''}</span>
   ${g.temp ? `<span class="garchip temp">${esc(g.temp)}</span>` : ''}${g.time ? `<span class="garchip time">⏱ ${esc(g.time)}</span>` : ''}${g.kern ? `<span class="garchip">Kern ${esc(g.kern)}</span>` : ''}</div>`).join('')}</div>`;
+/* Zeit in einem Schritt ohne Gerät (z. B. „30 Minuten kalt stellen“, „über Nacht ruhen“): nur als Hinweis mit Wecker-Symbol */
+function waitTime(text) {
+  const s = String(text || '');
+  const tm = s.match(/(\d+(?:[,.]\d+)?(?:\s*(?:[-–]|bis)\s*\d+(?:[,.]\d+)?)?)\s*(minuten|min\.?|std\.?|stunden?|h|tage?n?)(?![a-zäöü])/i);
+  if (tm) return tm[1].replace(/\s*(?:-|–|bis)\s*/, '–') + (/^(std|stunde|h)/i.test(tm[2]) ? ' Std.' : /^tag/i.test(tm[2]) ? (/^1$/.test(tm[1]) ? ' Tag' : ' Tage') : ' Min.');
+  if (/über\s*nacht/i.test(s)) return 'über Nacht';
+  return '';
+}
+const waitHtml = text => { const t = waitTime(text); return t ? `<div class="gar"><div class="garrow"><span class="garchip time">⏱ ${esc(t)}</span></div></div>` : ''; };
 function preheat(steps) { // erster Ofen-Schritt mit Temperatur, als Hinweis zum Vorheizen (o.at = Nummer des Schritts)
   for (let i = 0; i < steps.length; i++) { const g = garInfo(steps[i]); const o = g && g.find(x => x.dev !== 'Herd' && /\d/.test(x.temp)); if (o) return { ...o, at: i }; }
   return null;
@@ -725,7 +734,7 @@ function vRecipe(id) {
       ${r.ingredients.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">Zutaten</span></div>
         <ul class="card inglist">${r.ingredients.map(t => ingHtml(t, k)).join('')}</ul></section>` : ''}
       ${steps.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">Zubereitung</span></div>
-        ${preheatHtml(steps)}<ol class="card steplist">${((gl, si) => steps.map((s, i) => { const g = gl[i]; return `<li class="${g ? 'garstep' : ''}"><span class="stepn">${i + 1}</span><span class="stepbody">${g ? garHtml(g) : ''}${stepIngHtml(si[i], k)}<span class="steptext">${linkify(s)}</span></span></li>`; }).join(''))(garList(steps), stepIngs(r))}</ol></section>` : ''}
+        ${preheatHtml(steps)}<ol class="card steplist">${((gl, si) => steps.map((s, i) => { const g = gl[i]; return `<li class="${g ? 'garstep' : ''}"><span class="stepn">${i + 1}</span><span class="stepbody">${g ? garHtml(g) : waitHtml(s)}${stepIngHtml(si[i], k)}<span class="steptext">${linkify(s)}</span></span></li>`; }).join(''))(garList(steps), stepIngs(r))}</ol></section>` : ''}
       ${!note && r.notes ? `<section class="group"><div class="grouphead"><span class="grouptitle">Notizen</span></div><div class="card"><div class="para notes">${linkify(r.notes)}</div></div></section>` : ''}
       ${r.pdf && !note ? `<section class="group"><div class="grouphead"><span class="grouptitle">Original</span></div>${pdfCard(r)}</section>` : ''}
       ${r.source ? `<section class="group"><div class="grouphead"><span class="grouptitle">Quelle</span></div><div class="card"><a class="row" href="${esc(linkHref(r.source))}" target="_blank" rel="noopener">${I.link}<span class="label">${esc(/^(https?:|www\.)/i.test(r.source) ? linkShort(r.source) : r.source)}</span><span class="chev">${I.chev}</span></a></div></section>` : ''}
@@ -866,7 +875,7 @@ function vCook(id) {
     <div class="cooktitle">${esc(r.name)}</div>${tabs}
     ${(o => o && x.i < o.at ? preheatHtml(r.steps, ` <span class="phwhen">(für Schritt ${o.at + 1})</span>`) : '')(preheat(r.steps))}
     <div class="current kwrap"><div class="kcard step ${g ? 'garstep' : ''} ${x.text.length > 220 ? 'long' : ''} ${d ? 'isdone' : ''} ${slide}">
-      <span class="whead">Schritt ${ci + 1} von ${seq.length}${d ? ' · erledigt' : ''}</span>${g ? garHtml(g) : ''}${stepIngHtml(stepIngs(r)[x.i], k)}<div class="ktext">${esc(x.text)}</div>
+      <span class="whead">Schritt ${ci + 1} von ${seq.length}${d ? ' · erledigt' : ''}</span>${g ? garHtml(g) : waitHtml(x.text)}${stepIngHtml(stepIngs(r)[x.i], k)}<div class="ktext">${esc(x.text)}</div>
     </div></div>
     ${dots}
     ${d ? `<button class="done-btn undo" data-act="cookUndo">Wieder offen</button>`
