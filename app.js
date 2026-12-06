@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 27;
+const APP_VERSION = 28;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -613,6 +613,8 @@ function stepIngs(r) {
     if (i >= 0) headStep[h] = i;
   });
   const rest = [];
+  // „Alle Zutaten …“ (ohne „übrigen/restlichen/anderen“): alles, was nicht schon in einem früheren Schritt gebraucht wird, gehört hierher
+  const gAlle = r.steps.findIndex(t => /\balle\s+zutaten\b/i.test(t) && !/(übrig|restlich|ander)\S*\s+zutaten/i.test(t));
   items.forEach(({ t, p, head }) => {
     if (head in headStep) { out[headStep[head]].push(t); return; }
     const name = String(p.rest).replace(/\(.*?\)/g, ' ').split(/[,;]| oder | zum | für /)[0];
@@ -621,6 +623,7 @@ function stepIngs(r) {
     const such = (f, ks = keys) => ks.length ? stepWords.findIndex(ws => ks.some(k => [...ws].some(w => f(k, w)))) : -1;
     let i = -1; for (const [f, ks] of [[passt, keys], [passtEnde, keys], [passtStart, keys], [passt, alle], [passtEnde, alle], [passtStart, alle], [passtAnfang, alle]]) { if (i < 0) i = such(f, ks); }
     if (i < 0) { const all = alle.join(' ') + ' ' + NORM(String(p.rest)); i = stepWords.findIndex(ws => [...ws].some(w => SAMMEL[w] && SAMMEL[w].test(all))); }
+    if (gAlle >= 0 && (i < 0 || i > gAlle)) i = gAlle;
     if (i >= 0) out[i].push(t); else rest.push(t);
   });
   const ga = r.steps.findIndex(t => ALLE_ZUTATEN.test(t));
