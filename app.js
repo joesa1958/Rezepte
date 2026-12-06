@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 38;
+const APP_VERSION = 40;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -31,6 +31,7 @@ const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ
 
 /* ---------- Symbole ---------- */
 const I = {
+  share: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7.5 7.5 12 3l4.5 4.5M6 11H5v10h14V11h-1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   back: '<svg width="12" height="20" viewBox="0 0 12 20" aria-hidden="true"><path d="M10 2 2 10l8 8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   chev: '<svg width="8" height="14" viewBox="0 0 8 14" aria-hidden="true"><path d="M1.5 1.5 6.5 7l-5 5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   pen: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -860,11 +861,20 @@ function noteHtml(text) { // Notiz: Zeilen „Name: Wert“ (ab 3 hintereinander
 }
 /* Nährwerte (ca.-Werte aus Nährwerttabellen): r.nutrition = { g100: {kcal,e,f,kh}, port: {kcal,e,f,kh}, gPort } */
 function naehrHtml(r) {
-  const n = r.nutrition; if (!n || !n.g100) return '';
+  const n = r.nutrition; if (!n || !(n.g100 || n.port)) return '';
   const pw = n.port ? ('je ' + (MENGE1[r.yieldUnit || 'Personen'] || r.yieldUnit || 'Portion').replace(/^Person$/, 'Portion') + (n.gPort ? ` (${n.gPort.toLocaleString('de-DE')} g)` : '')) : '';
-  const z = (o, k) => o ? (k === 'kcal' ? Math.round(o[k]).toLocaleString('de-DE') + ' kcal' : String(Math.round(o[k] * (o[k] < 10 ? 10 : 1)) / (o[k] < 10 ? 10 : 1)).replace('.', ',') + ' g') : '';
-  const row = (lab, k) => `<tr><th>${lab}</th><td>${z(n.g100, k)}</td>${n.port ? `<td>${z(n.port, k)}</td>` : ''}</tr>`;
-  return `<section class="group"><div class="grouphead"><span class="grouptitle">Nährwerte</span></div><div class="card naehr"><table><thead><tr><th></th><th>je 100 g</th>${n.port ? `<th>${esc(pw)}</th>` : ''}</tr></thead><tbody>${row('Energie', 'kcal')}${row('Eiweiß', 'e')}${row('Fett', 'f')}${row('Kohlenhydrate', 'kh')}</tbody></table><div class="hint">Ungefähre Werte, aus den Zutaten berechnet.</div></div></section>`;
+  const z = (o, k) => o && o[k] != null ? (k === 'kcal' ? Math.round(o[k]).toLocaleString('de-DE') + ' kcal' : String(Math.round(o[k] * (o[k] < 10 ? 10 : 1)) / (o[k] < 10 ? 10 : 1)).replace('.', ',') + ' g') : '';
+  const row = (lab, k) => `<tr><th>${lab}</th>${n.g100 ? `<td>${z(n.g100, k)}</td>` : ''}${n.port ? `<td>${z(n.port, k)}</td>` : ''}</tr>`;
+  return `<section class="group"><div class="grouphead"><span class="grouptitle">Nährwerte</span></div><div class="card naehr"><table><thead><tr><th></th>${n.g100 ? '<th>je 100 g</th>' : ''}${n.port ? `<th>${esc(pw)}</th>` : ''}</tr></thead><tbody>${row('Energie', 'kcal')}${row('Eiweiß', 'e')}${row('Fett', 'f')}${row('Kohlenhydrate', 'kh')}</tbody></table><div class="hint">Ungefähre Werte. Ändern oder löschen im Bearbeiten (Stift).</div></div></section>`;
+}
+/* Nährwerte im Bearbeiten: selbst eintragen/ändern (z. B. aus FDDB) oder löschen */
+function naehrEdit(r) {
+  const n = r.nutrition || {}, pw = MENGE1[r.yieldUnit || 'Personen'] || r.yieldUnit || 'Portion';
+  const v = (o, k) => o && o[k] != null ? String(o[k]).replace('.', ',') : '';
+  const row = (lab, k, unit) => `<tr><th>${lab} <span class="hint">${unit}</span></th>${['g100', 'port'].map(g => `<td><input data-nut="${g}.${k}" inputmode="decimal" value="${esc(v(n[g], k))}" aria-label="${lab} ${g === 'g100' ? 'je 100 g' : 'je ' + pw}"></td>`).join('')}</tr>`;
+  return `<section class="group"><div class="grouphead"><span class="grouptitle">Nährwerte</span></div>
+    <div class="card naehr naehredit"><table><thead><tr><th></th><th>je 100 g</th><th>je ${esc(pw.replace(/^Person$/, 'Portion'))}</th></tr></thead><tbody>${row('Energie', 'kcal', 'kcal')}${row('Eiweiß', 'e', 'g')}${row('Fett', 'f', 'g')}${row('Kohlenhydrate', 'kh', 'g')}</tbody></table>
+    ${r.nutrition ? '<button class="textbtn danger" data-act="nutDel">Nährwerte löschen</button>' : '<div class="hint">Leer lassen, wenn du keine Werte willst.</div>'}</div></section>`;
 }
 function vRecipe(id) {
   const r = view.recipes[id], c = cat(r.cat), k = factor(r), n = servings[id] || r.serves;
@@ -875,7 +885,7 @@ function vRecipe(id) {
     <div class="rhero ${src ? 'zoomable' : 'nophoto'}" ${src ? 'data-act="photoBig"' : ''} style="${src ? `background-image:url('${esc(src)}')` : `background:${bg};color:${fg}`}">
       ${src ? '' : `<span class="rheroicon">${katSvg(symName(cat(r.cat)), 44)}</span>`}
       <div class="rherobar"><a class="pill round back1" href="#/kategorie/${encodeURIComponent(c ? c.id : '')}" aria-label="Zurück zu ${esc(c ? c.name : 'Rezepte')}">${I.back}</a>
-        <span class="herori">${!note ? `<button class="pill round heart${r.planned ? ' on' : ''}" data-act="plan" aria-pressed="${r.planned ? 'true' : 'false'}" aria-label="${r.planned ? 'Nicht mehr für demnächst planen' : 'Für demnächst planen'}">${r.planned ? I.heartOn : I.heart}</button>` : ''}<a class="pill round" href="#/rezept/${encodeURIComponent(id)}/bearbeiten" aria-label="${note ? 'Notiz' : 'Rezept'} bearbeiten">${I.pen}</a></span></div>
+        <span class="herori"><button class="pill round" data-act="print" aria-label="Als PDF sichern oder drucken">${I.share}</button>${!note ? `<button class="pill round heart${r.planned ? ' on' : ''}" data-act="plan" aria-pressed="${r.planned ? 'true' : 'false'}" aria-label="${r.planned ? 'Nicht mehr für demnächst planen' : 'Für demnächst planen'}">${r.planned ? I.heartOn : I.heart}</button>` : ''}<a class="pill round" href="#/rezept/${encodeURIComponent(id)}/bearbeiten" aria-label="${note ? 'Notiz' : 'Rezept'} bearbeiten">${I.pen}</a></span></div>
     </div>
     <main class="content">
       <h1 class="rtitle">${esc(r.name || 'Ohne Namen')}</h1>
@@ -953,6 +963,7 @@ function vEdit(id) {
       <section class="group"><div class="grouphead"><span class="grouptitle">Notizen und Quelle</span></div>
         <div class="card"><div class="field"><label for="f-notes">Notizen</label><textarea id="f-notes" data-f="notes" rows="3" placeholder="Tipps, Varianten, was beim letzten Mal anders war">${esc(r.notes || '')}</textarea></div>
         <div class="field"><label for="f-source">Quelle (Link oder Buch)</label><input id="f-source" data-f="source" value="${esc(r.source || '')}" placeholder="https://… oder „Kochbuch S. 42“" autocapitalize="off"></div></div></section>
+      ${naehrEdit(r)}
       <section class="group"><div class="grouphead"><span class="grouptitle">Zuletzt gekocht</span></div>
         <div class="card"><div class="field"><label for="f-cooked">Datum</label><input id="f-cooked" type="date" data-act="cookedDate" value="${r.cooked ? isoDay(r.cooked) : ''}"></div>
         ${r.cooked ? `<button class="secondary" data-act="cookedDel" style="margin:0 14px 14px;width:calc(100% - 28px)">Datum löschen</button>` : ''}</div></section>
@@ -1309,6 +1320,8 @@ document.addEventListener('click', e => {
     }
     case 'serves': { const rec = view.recipes[id]; servings[id] = Math.max(1, Math.min(99, (servings[id] || rec.serves) + +el.dataset.d)); if (servings[id] === rec.serves) delete servings[id]; render(); break; }
     case 'servesReset': delete servings[id]; render(); break;
+    case 'print': window.print(); break;
+    case 'nutDel': commit({ t: 'setRecipe', id: route().id, patch: { nutrition: null } }); toast('Nährwerte gelöscht'); break;
     case 'copyRecipe': copyRecipe(id); break;
     case 'cookedDel': commit({ t: 'setCooked', id, date: null }, true); render(); toast('Datum gelöscht'); break;
     case 'delRecipe': {
@@ -1381,6 +1394,17 @@ const splitSteps = v => v.replace(/\r/g, '').split(/\n\s*\n/).map(s => s.trim())
 const splitLines = v => v.replace(/\r/g, '').split('\n').map(s => s.trim()).filter(Boolean);
 document.addEventListener('change', async e => {
   const t = e.target, r = route();
+  if (t.matches('[data-nut]') && r.v === 'edit') {
+    const n = JSON.parse(JSON.stringify(view.recipes[r.id].nutrition || {}));
+    for (const inp of document.querySelectorAll('[data-nut]')) {
+      const [g, k] = inp.dataset.nut.split('.'), x = parseFloat(inp.value.replace(',', '.'));
+      n[g] = n[g] || {}; if (isNaN(x)) delete n[g][k]; else n[g][k] = x;
+    }
+    for (const g of ['g100', 'port']) if (n[g] && !Object.keys(n[g]).length) delete n[g];
+    if (!n.port) delete n.gPort;
+    commit({ t: 'setRecipe', id: r.id, patch: { nutrition: (n.g100 || n.port) ? n : null } }, true);
+    return;
+  }
   if (t.matches('[data-f]') && r.v === 'edit') {
     const f = t.dataset.f, rec = view.recipes[r.id]; let v = t.value;
     if (f === 'ingredients') v = splitLines(v); else if (f === 'steps') v = splitSteps(v);
