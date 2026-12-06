@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 35;
+const APP_VERSION = 36;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -846,6 +846,14 @@ function noteHtml(text) { // Notiz: Zeilen „Name: Wert“ (ab 3 hintereinander
   flushTab(); flushText();
   return out.join('');
 }
+/* Nährwerte (ca.-Werte aus Nährwerttabellen): r.nutrition = { g100: {kcal,e,f,kh}, port: {kcal,e,f,kh}, gPort } */
+function naehrHtml(r) {
+  const n = r.nutrition; if (!n || !n.g100) return '';
+  const pw = n.port ? ('je ' + (MENGE1[r.yieldUnit || 'Personen'] || r.yieldUnit || 'Portion').replace(/^Person$/, 'Portion') + (n.gPort ? ` (${n.gPort.toLocaleString('de-DE')} g)` : '')) : '';
+  const z = (o, k) => o ? (k === 'kcal' ? Math.round(o[k]).toLocaleString('de-DE') + ' kcal' : String(Math.round(o[k] * (o[k] < 10 ? 10 : 1)) / (o[k] < 10 ? 10 : 1)).replace('.', ',') + ' g') : '';
+  const row = (lab, k) => `<tr><th>${lab}</th><td>${z(n.g100, k)}</td>${n.port ? `<td>${z(n.port, k)}</td>` : ''}</tr>`;
+  return `<section class="group"><div class="grouphead"><span class="grouptitle">Nährwerte</span></div><div class="card naehr"><table><thead><tr><th></th><th>je 100 g</th>${n.port ? `<th>${esc(pw)}</th>` : ''}</tr></thead><tbody>${row('Energie', 'kcal')}${row('Eiweiß', 'e')}${row('Fett', 'f')}${row('Kohlenhydrate', 'kh')}</tbody></table><div class="hint">Ungefähre Werte, aus den Zutaten berechnet.</div></div></section>`;
+}
 function vRecipe(id) {
   const r = view.recipes[id], c = cat(r.cat), k = factor(r), n = servings[id] || r.serves;
   const src = photoSrc(r.photo), [bg, fg] = catColor(r.cat);
@@ -869,6 +877,7 @@ function vRecipe(id) {
         <ul class="card inglist">${r.ingredients.map(t => ingHtml(t, k)).join('')}</ul></section>` : ''}
       ${steps.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">Zubereitung</span></div>
         ${preheatHtml(steps)}<ol class="card steplist">${((gl, si) => steps.map((s, i) => { const g = gl[i]; return `<li class="${g ? 'garstep' : ''}"><span class="stepn">${i + 1}</span><span class="stepbody">${stepMarks(g, s)}${stepIngHtml(si[i], k)}<span class="steptext">${linkify(s)}</span></span></li>`; }).join(''))(garList(steps), stepIngs(r))}</ol></section>` : ''}
+      ${!note ? naehrHtml(r) : ''}
       ${!note && r.notes ? `<section class="group"><div class="grouphead"><span class="grouptitle">Notizen</span></div><div class="card"><div class="para notes">${linkify(r.notes)}</div></div></section>` : ''}
       ${r.pdf && !note ? `<section class="group"><div class="grouphead"><span class="grouptitle">Original</span></div>${pdfCard(r)}</section>` : ''}
       ${r.source ? `<section class="group"><div class="grouphead"><span class="grouptitle">Quelle</span></div><div class="card"><a class="row" href="${esc(linkHref(r.source))}" target="_blank" rel="noopener">${I.link}<span class="label">${esc(/^(https?:|www\.)/i.test(r.source) ? linkShort(r.source) : r.source)}</span><span class="chev">${I.chev}</span></a></div></section>` : ''}
