@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 37;
+const APP_VERSION = 38;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -695,7 +695,7 @@ function stepIngs(r) {
     const L = h in headLose ? headLose[h] : Infinity;
     const anker = Math.min(L, ...inGr.filter(eigen).map(n => funde[n].i));
     if (!isFinite(anker)) return;
-    inGr.filter(n => !eigen(n)).forEach(n => {
+    inGr.filter(n => !eigen(n) && !funde[n].fest).forEach(n => {
       const f = funde[n];
       if (isFinite(L)) { const j = f.such(anker, false).i; f.i = j >= 0 ? j : L; }
       else if (anker > 0 && f.i < anker) { const j = f.such(anker).i; if (j >= 0) f.i = j; }
