@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 44;
+const APP_VERSION = 45;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -1045,8 +1045,8 @@ function vEdit(id) {
         </div></section>
       <section class="group"><div class="grouphead"><span class="grouptitle">Zutaten</span></div>
         <div class="modeswitch"><button class="${ingMode === 'liste' ? 'on' : ''}" data-act="ingMode" data-m="liste">Liste</button><button class="${ingMode === 'text' ? 'on' : ''}" data-act="ingMode" data-m="text">Text</button></div>
-        ${ingMode === 'liste' ? `<div class="card ingcard">${ingEditor(r)}</div>` : `<div class="card"><div class="field"><textarea data-f="ingredients" rows="8" placeholder="Eine Zutat pro Zeile, z. B.&#10;300 g gehacktes Rindfleisch&#10;1 weiße Zwiebel">${esc(r.ingredients.join('\n'))}</textarea>
-        <span class="hint" style="padding:0">Eine Zutat pro Zeile, Menge vorne. Eine Zeile mit Doppelpunkt am Ende wird Zwischenüberschrift (z. B. „Für die Soße:“).</span></div></div>`}</section>
+        ${ingMode === 'liste' ? `<div class="card ingcard">${ingEditor(r)}</div><p class="hint">„(siehe Rezept)“ hinter einer Zutat verlinkt auf das Rezept mit diesem Namen (z. B. „Hefeteig (siehe Rezept)“).</p>` : `<div class="card"><div class="field"><textarea data-f="ingredients" rows="8" placeholder="Eine Zutat pro Zeile, z. B.&#10;300 g gehacktes Rindfleisch&#10;1 weiße Zwiebel">${esc(r.ingredients.join('\n'))}</textarea>
+        <span class="hint" style="padding:0">Eine Zutat pro Zeile, Menge vorne. Eine Zeile mit Doppelpunkt am Ende wird Zwischenüberschrift (z. B. „Für die Soße:“). „(siehe Rezept)“ hinter einer Zutat verlinkt auf das Rezept mit diesem Namen (z. B. „Hefeteig (siehe Rezept)“).</span></div></div>`}</section>
       <section class="group"><div class="grouphead"><span class="grouptitle">Zubereitung</span></div>
         <div class="card"><div class="field"><textarea data-f="steps" rows="10" placeholder="Schritte durch eine Leerzeile trennen">${esc(r.steps.join('\n\n'))}</textarea>
         <span class="hint" style="padding:0">Zwischen zwei Schritten eine Leerzeile lassen. Die Nummern macht die App. Steht in einem Schritt Ofen oder Herd mit Temperatur oder Zeit (z. B. „bei 200 Grad Ober-/Unterhitze 75 Min. backen“), wird er als Garschritt hervorgehoben.</span></div></div></section>
