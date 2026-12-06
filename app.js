@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 29;
+const APP_VERSION = 30;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -1336,7 +1336,9 @@ document.addEventListener('change', async e => {
     if (f === 'cat' || f === 'serves') render();
     return;
   }
-  if (t.matches('[data-act="cookedDate"]') && r.v === 'edit') { commit({ t: 'setCooked', id: r.id, date: t.value ? new Date(t.value + 'T12:00').toISOString() : null }, true); render(); return; }
+  // iPhone meldet jede Drehung am Datumsrad: nur speichern, nicht neu zeichnen (sonst schließt der Kalender).
+  // Leeres Feld („Zurücksetzen“) löscht nichts – dafür gibt es „Datum löschen“.
+  if (t.matches('[data-act="cookedDate"]') && r.v === 'edit') { if (t.value) commit({ t: 'setCooked', id: r.id, date: new Date(t.value + 'T12:00').toISOString() }, true); return; }
   if (t.matches('[data-act="photo"]') && t.files && t.files[0]) { await setPhoto(r.id, t.files[0]); return; }
   if (t.matches('.ing-q,.ing-u,.ing-n,.ing-h') && r.v === 'edit') { const list = ingCollect().filter(Boolean); if (JSON.stringify(list) !== JSON.stringify(view.recipes[r.id].ingredients)) commit({ t: 'setRecipe', id: r.id, patch: { ingredients: list } }, true); return; }
   if (t.matches('[data-act="fillFile"]') && t.files && t.files[0]) { await fillRecipe(r.id, { file: t.files[0] }); return; }
