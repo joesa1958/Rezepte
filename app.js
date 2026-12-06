@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 32;
+const APP_VERSION = 33;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -376,7 +376,7 @@ const thumb = (r, cls = 'thumb') => {
 };
 
 /* ---------- Mengen umrechnen ---------- */
-const UNIT = '(?:Pakete?|Pkt\\.?|Flaschen?|Köpfe|Kopf|Knollen?|Schalen?|Stiele?|Stängel|Rollen?|Riegel|Tafeln?|Spritzer|Schuss|Tropfen|Kugeln?|cm|kg|g|mg|l|ml|cl|dl|EL|TL|Msp\\.?|Prise[n]?|Stk\\.?|Stück|Bund|Dose[n]?|Pck\\.?|Päckchen|Packung(?:en)?|Tasse[n]?|Becher|Glas|Gläser|Zehe[n]?|Scheibe[n]?|Zweig(?:e)?|Handvoll|Tüte[n]?|Würfel|Blatt|Blätter|Stange[n]?|Liter|Gramm|Kilo)';
+const UNIT = '(?:Pakete?|Pkt\\.?|Flaschen?|Köpfe|Kopf|Knollen?|Schalen?|Stiele?|Stängel|Rollen?|Riegel|Tafeln?|Spritzer|Schuss|Tropfen|Kugeln?|cm|kg|g|mg|l|ml|cl|dl|EL|TL|El|Tl|Msp\\.?|Prise[n]?|Stk\\.?|Stück|Bund|Dose[n]?|Pck\\.?|Päckchen|Packung(?:en)?|Tasse[n]?|Becher|Glas|Gläser|Zehe[n]?|Scheibe[n]?|Zweig(?:e)?|Handvoll|Tüte[n]?|Würfel|Blatt|Blätter|Stange[n]?|Liter|Ltr|L|Gramm|Kilo)';
 const FRAC = { '½': .5, '¼': .25, '¾': .75, '⅓': 1 / 3, '⅔': 2 / 3, '⅛': .125 };
 const NUM = '(?:\\d+\\s+\\d+/\\d+|\\d+/\\d+|\\d+(?:[.,]\\d+)?\\s*[½¼¾⅓⅔⅛]?|[½¼¾⅓⅔⅛])';
 const QTY_RE = new RegExp(`^(ca\\.\\s*)?(${NUM})(\\s*[-–]\\s*(${NUM}))?(\\s*${UNIT}\\b\\.?)?\\s*`);
@@ -415,11 +415,25 @@ function ingParts(text, k = 1) {
     const q = (m[1] || '') + fm(va) + (m[4] ? '–' + fm(vb) : '') + ' ' + (gross ? big : base);
     return { qty: q, rest: t.slice(m[0].length) };
   }
+  const loeffel = k !== 1 && /^(EL|TL)$/i.test(u) && { EL: 3, TL: 1 }[u.toUpperCase()];
+  if (loeffel) {
+    /* Löffel: auf ½ runden; unter 1 EL in TL, unter ½ TL wird es „1 Prise“ */
+    const va = a * loeffel * k, vb = m[4] ? b * loeffel * k : NaN, top = isNaN(vb) ? va : vb;
+    const half = v => fmtNum(Math.max(.5, Math.round(v * 2) / 2));
+    if (top < .5) return { qty: '1 Prise', rest: t.slice(m[0].length) };
+    const inEL = loeffel === 3 && top >= 3, d = inEL ? 3 : 1;
+    return { qty: (m[1] || '') + half(va / d) + (m[4] ? '–' + half(vb / d) : '') + (inEL ? ' EL' : ' TL'), rest: t.slice(m[0].length) };
+  }
+  if (k !== 1 && /^Prisen?$/.test(u)) {
+    /* Prisen: ganze Zahl, mindestens 1 */
+    const n = Math.max(1, Math.round(a * k));
+    return { qty: (m[1] || '') + n + (n > 1 ? ' Prisen' : ' Prise'), rest: t.slice(m[0].length) };
+  }
   let q = (m[1] || '') + (k === 1 ? m[2].trim() : fmtNum(a * k)) + (m[4] ? '–' + (k === 1 ? m[4].trim() : fmtNum(b * k)) : '');
   q += u ? ' ' + u : '';
   return { qty: q, rest: t.slice(m[0].length) };
 }
-const METRISCH = { kg: ['g', 'kg', 1000], Kilo: ['g', 'kg', 1000], g: ['g', 'kg', 1], Gramm: ['g', 'kg', 1], mg: ['g', 'kg', 0.001], l: ['ml', 'l', 1000], Liter: ['ml', 'l', 1000], ml: ['ml', 'l', 1], cl: ['ml', 'l', 10], dl: ['ml', 'l', 100] };
+const METRISCH = { kg: ['g', 'kg', 1000], Kilo: ['g', 'kg', 1000], g: ['g', 'kg', 1], Gramm: ['g', 'kg', 1], mg: ['g', 'kg', 0.001], l: ['ml', 'l', 1000], L: ['ml', 'l', 1000], Ltr: ['ml', 'l', 1000], Liter: ['ml', 'l', 1000], ml: ['ml', 'l', 1], cl: ['ml', 'l', 10], dl: ['ml', 'l', 100] };
 /* unter 1000: ganze Zahl, ab 100 auf 5 gerundet, mindestens 1 */
 function metrKlein(v) { return String(Math.max(1, v >= 100 ? Math.round(v / 5) * 5 : Math.round(v))); }
 /* ab 1000: in kg/l, auf 50 g bzw. 50 ml gerundet, mit Komma */
@@ -428,7 +442,7 @@ function metrGross(v) { return String(Math.round(v / 50) * 50 / 1000).replace('.
 const EINHEITEN = ['g', 'kg', 'ml', 'l', 'EL', 'TL', 'Prise', 'Msp.', 'Stück', 'Bund', 'Zehe', 'Scheibe', 'Stange', 'Zweig', 'Blatt', 'Kopf', 'Knolle', 'Dose', 'Glas', 'Becher', 'Flasche', 'Päckchen', 'Packung', 'Paket', 'Tüte', 'Tafel', 'Würfel', 'Handvoll', 'Tasse', 'cm'];
 const PLURAL = { Prise: 'Prisen', Zehe: 'Zehen', Scheibe: 'Scheiben', Stange: 'Stangen', Zweig: 'Zweige', Blatt: 'Blätter', Kopf: 'Köpfe', Knolle: 'Knollen', Dose: 'Dosen', Glas: 'Gläser', Flasche: 'Flaschen', Packung: 'Packungen', Paket: 'Pakete', Tüte: 'Tüten', Tafel: 'Tafeln', Tasse: 'Tassen' };
 const SINGULAR = Object.fromEntries(Object.entries(PLURAL).map(([a, b]) => [b, a]));
-const unitNorm = u => { u = (u || '').trim(); const low = { gramm: 'g', liter: 'l', kilo: 'kg', 'stk': 'Stück', 'stk.': 'Stück', 'pck': 'Päckchen', 'pck.': 'Päckchen', 'pkt': 'Paket', 'pkt.': 'Paket', 'msp': 'Msp.' }[u.toLowerCase()]; return low || SINGULAR[u] || u; };
+const unitNorm = u => { u = (u || '').trim(); const low = { gramm: 'g', liter: 'l', ltr: 'l', 'ltr.': 'l', kilo: 'kg', el: 'EL', tl: 'TL', 'stk': 'Stück', 'stk.': 'Stück', 'pck': 'Päckchen', 'pck.': 'Päckchen', 'pkt': 'Paket', 'pkt.': 'Paket', 'msp': 'Msp.' }[u.toLowerCase()]; return low || SINGULAR[u] || u; };
 function ingSplit(text) { // Textzeile → { head } oder { q, u, n }
   const t = String(text || '').trim();
   if (/:\s*$/.test(t) && t.length < 60) return { head: t.replace(/:\s*$/, '') };
@@ -458,6 +472,10 @@ function ingCollect() { // alle Zeilen aus dem Editor lesen
 }
 const servings = {}; // gewählte Personenzahl je Rezept (nur auf diesem Gerät, solange die App offen ist)
 const factor = r => r.serves && servings[r.id] ? servings[r.id] / r.serves : 1;
+/* Wofür gilt die Menge? Personen bei Gerichten, sonst Stück, Brote, Gläser … */
+const MENGE = ['Personen', 'Portionen', 'Stück', 'Brote', 'Brötchen', 'Kuchen', 'Bleche', 'Gläser', 'Flaschen'];
+const MENGE1 = { Personen: 'Person', Portionen: 'Portion', Brote: 'Brot', Bleche: 'Blech', Gläser: 'Glas', Flaschen: 'Flasche' };
+const mengeWort = (r, n) => { const u = r.yieldUnit || 'Personen'; return n === 1 ? (MENGE1[u] || u) : u; };
 const ingHtml = (text, k) => {
   const p = ingParts(text, k);
   if (p.head) return `<li class="inghead">${esc(p.head)}</li>`;
@@ -708,7 +726,7 @@ const isNote = r => r && r.kind === 'notiz';
 const recipeSub = r => {
   if (isNote(r)) { const first = (r.notes || '').split('\n').map(x => x.trim()).find(Boolean); return 'Notiz' + (first ? ' · ' + first.slice(0, 40) : ''); }
   if (!r.ingredients.length && !r.steps.length) return r.source ? 'nur Link · noch ergänzen' : 'noch leer';
-  return [r.serves ? `für ${r.serves} Personen` : '', r.ingredients.filter(t => !ingParts(t).head).length + ' Zutaten'].filter(Boolean).join(' · ');
+  return [r.serves ? `für ${r.serves} ${mengeWort(r, r.serves)}` : '', r.ingredients.filter(t => !ingParts(t).head).length + ' Zutaten'].filter(Boolean).join(' · ');
 };
 function searchHtml() {
   const q = norm(search).trim(); if (!q) return '';
@@ -834,9 +852,9 @@ function vRecipe(id) {
       <h1 class="rtitle">${esc(r.name || 'Ohne Namen')}</h1>
       ${note && r.pdf ? pdfCard(r) : ''}
       ${note ? `${r.notes ? `<div class="card">${noteHtml(r.notes)}</div>` : r.pdf ? '' : `<div class="card"><div class="empty">Diese Notiz ist noch leer. Über den Stift oben schreibst du den Text.</div></div>`}` : ''}
-      ${!note && r.serves ? `<div class="stepper"><span>Personen</span><div class="stepbtns">
+      ${!note && r.serves ? `<div class="stepper"><span>${(r.yieldUnit || 'Personen')}</span><div class="stepbtns">
         <button data-act="serves" data-d="-1" aria-label="Weniger" ${n <= 1 ? 'disabled' : ''}>−</button><b>${n}</b><button data-act="serves" data-d="1" aria-label="Mehr">+</button></div></div>
-        ${k !== 1 ? `<div class="hint" style="margin-top:-8px">Mengen für ${n} statt ${r.serves} Personen umgerechnet · <button class="textbtn small" data-act="servesReset">zurück auf ${r.serves}</button></div>` : ''}` : ''}
+        ${k !== 1 ? `<div class="hint" style="margin-top:-8px">Mengen für ${n} statt ${r.serves} ${mengeWort(r, r.serves)} umgerechnet · <button class="textbtn small" data-act="servesReset">zurück auf ${r.serves}</button></div>` : ''}` : ''}
       ${!note && (r.ingredients.length || steps.length) ? `<a class="primary" href="#/rezept/${encodeURIComponent(id)}/kochen" data-act="cookStart">${I.pot} Jetzt kochen</a>` : ''}
       ${r.ingredients.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">Zutaten</span></div>
         <ul class="card inglist">${r.ingredients.map(t => ingHtml(t, k)).join('')}</ul></section>` : ''}
@@ -862,7 +880,7 @@ function vEdit(id) {
       <div class="card">
         <div class="field"><label for="f-name">Name</label><input id="f-name" data-f="name" value="${esc(r.name)}" placeholder="z. B. Ofenfrikadellen"></div>
         <div class="field"><label for="f-cat">Kategorie</label><select id="f-cat" data-f="cat">${opts}</select></div>
-        ${isNote(r) ? '' : `<div class="field"><label for="f-serves">Für wie viele Personen?</label><input id="f-serves" data-f="serves" type="number" inputmode="numeric" min="1" max="99" value="${esc(r.serves || '')}" placeholder="leer lassen, wenn es nicht passt"></div>`}
+        ${isNote(r) ? '' : `<div class="field"><label for="f-serves">Menge (für wie viele?)</label><div class="mengerow"><input id="f-serves" data-f="serves" type="number" inputmode="numeric" min="1" max="99" value="${esc(r.serves || '')}" placeholder="leer lassen, wenn es nicht passt"><select data-f="yieldUnit" aria-label="Einheit der Menge">${MENGE.map(u => `<option${(r.yieldUnit || 'Personen') === u ? ' selected' : ''}>${u}</option>`).join('')}</select></div></div>`}
         <div class="field"><label>Foto</label>
           <div class="photorow">${src ? `<span class="thumb big" style="background-image:url('${esc(src)}')"></span>` : ''}
           <label class="secondary filebtn">${I.camera} ${r.photo ? 'Foto ändern' : 'Foto hinzufügen'}<input type="file" accept="image/*" data-act="photo" hidden></label>
@@ -1340,8 +1358,8 @@ document.addEventListener('change', async e => {
     else v = v.trim();
     if (JSON.stringify(v) === JSON.stringify(rec[f] ?? (f === 'serves' ? null : ''))) return;
     commit({ t: 'setRecipe', id: r.id, patch: { [f]: v } }, true);
-    if (f === 'serves') delete servings[r.id];
-    if (f === 'cat' || f === 'serves') render();
+    if (f === 'serves' || f === 'yieldUnit') delete servings[r.id];
+    if (f === 'cat' || f === 'serves' || f === 'yieldUnit') render();
     return;
   }
   // iPhone meldet jede Drehung am Datumsrad: nur speichern, nicht neu zeichnen (sonst schließt der Kalender).
