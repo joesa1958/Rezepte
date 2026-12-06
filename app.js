@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 26;
+const APP_VERSION = 27;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -788,7 +788,7 @@ function vRecipe(id) {
       ${!note && r.serves ? `<div class="stepper"><span>Personen</span><div class="stepbtns">
         <button data-act="serves" data-d="-1" aria-label="Weniger" ${n <= 1 ? 'disabled' : ''}>−</button><b>${n}</b><button data-act="serves" data-d="1" aria-label="Mehr">+</button></div></div>
         ${k !== 1 ? `<div class="hint" style="margin-top:-8px">Mengen für ${n} statt ${r.serves} Personen umgerechnet · <button class="textbtn small" data-act="servesReset">zurück auf ${r.serves}</button></div>` : ''}` : ''}
-      ${!note && (r.ingredients.length || steps.length) ? `<a class="primary" href="#/rezept/${encodeURIComponent(id)}/kochen">${I.pot} Jetzt kochen</a>` : ''}
+      ${!note && (r.ingredients.length || steps.length) ? `<a class="primary" href="#/rezept/${encodeURIComponent(id)}/kochen" data-act="cookStart">${I.pot} Jetzt kochen</a>` : ''}
       ${r.ingredients.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">Zutaten</span></div>
         <ul class="card inglist">${r.ingredients.map(t => ingHtml(t, k)).join('')}</ul></section>` : ''}
       ${steps.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">Zubereitung</span></div>
@@ -1247,6 +1247,7 @@ document.addEventListener('click', e => {
     }
     case 'cookTab': { const run = runOf(id); run.tab = el.dataset.tab; run.review = false; saveRuns(); render(); break; }
     case 'cookStep': { const run = runOf(id), seq = cookSeq(view.recipes[id], run.tab); cookMove(id, Math.max(0, Math.min(seq.length - 1, (run.cur[run.tab] || 0) + +el.dataset.d))); break; }
+    case 'cookStart': { const run = runOf(id); run.tab = 'z'; run.review = false; saveRuns(); break; } // „Jetzt kochen“ beginnt immer mit den Zutaten
     case 'cookJump': cookMove(id, +el.dataset.i); break;
     case 'cookToggle': { const run = runOf(id), seq = cookSeq(view.recipes[id], 'z'), x = seq[+el.dataset.i]; if (!x) break;
       const on = !run.done.z.includes(x.key); run.done.z = on ? [...run.done.z, x.key] : run.done.z.filter(k => k !== x.key); saveRuns();
