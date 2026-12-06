@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 23;
+const APP_VERSION = 24;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -575,7 +575,7 @@ function cookSeq(r, tab) { // abzuhakende Punkte: Zutaten ohne Zwischenüberschr
    („Haselnüsse“ passt zu „Nüsse“, „Lebkuchengewürz“ zu „Gewürz“). Ohne Treffer: bei keinem Schritt. */
 const ZUTAT_AUCH = { kuvertur: ['schokolad', 'glasur', 'guss'], ei: ['eier'], eigelb: ['eier', 'eigelb'], eiweiß: ['eiweiß', 'eischne', 'schne'] };
 const passt = (k, w) => w === k || (w[0] === '-' && k.startsWith(w.slice(1))) || (k.length >= 4 && w.startsWith(k)) || (ZUTAT_AUCH[k] || []).some(a => w.startsWith(a));
-const passtEnde = (k, w) => w[0] !== '-' && w.length >= 4 && k.endsWith(w);
+const passtEnde = (k, w) => w[0] !== '-' && (w.length >= 3 || w === 'ol') && (k.endsWith(w) || (w.length >= 5 && k.startsWith(w)));
 const STAMM = w => w.toLowerCase().replace(/ä/g, 'a').replace(/ö/g, 'o').replace(/ü/g, 'u').replace(/(en|er|n|e|s)$/, '');
 const KEINE_ZUTAT = new Set(['fur', 'zum', 'etwa', 'ca', 'stuck', 'pris', 'teig', 'fullung', 'guss', 'glasur', 'soß', 'sauc', 'deko', 'den', 'di', 'da']);
 /* Sammelwörter im Schritt („Gewürze“, „Gemüse“, „Kräuter“, „Früchte“) stehen für passende Zutaten */
@@ -588,7 +588,7 @@ const SAMMEL = {
   mehl: /mehl|griess|grieß/,
 };
 /* Schritte wie „Alle übrigen Zutaten zugeben“ bekommen alles, was sonst keinem Schritt zugeordnet ist */
-const ALLE_ZUTATEN = /(alle|übrigen|restlichen|sämtliche)\s+(\S+\s+)?zutaten|zutaten\s+(mischen|vermischen|verrühren|vermengen|verkneten|kneten|in\b)|(vorteig|hauptteig|teig)zutaten|die zutaten\b/i;
+const ALLE_ZUTATEN = /(alle|übrigen?|restlichen?|sämtliche)\s+(\S+\s+)?zutaten|rest der zutaten|restzutaten|zutaten\s+(mischen|vermischen|verrühren|vermengen|verkneten|kneten|in\b)|(vorteig|hauptteig|teig)zutaten|die zutaten\b/i;
 function stepIngs(r) {
   const out = r.steps.map(() => []);
   if (!r.steps.length) return out;
