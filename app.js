@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 41;
+const APP_VERSION = 42;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -489,8 +489,21 @@ const mengeWort = (r, n) => { const u = r.yieldUnit || 'Personen'; return n === 
 const ingHtml = (text, k) => {
   const p = ingParts(text, k);
   if (p.head) return `<li class="inghead">${esc(p.head)}</li>`;
-  return `<li class="ing"><span class="qty">${esc(p.qty)}</span><span class="ingtext">${esc(p.rest)}</span></li>`;
+  const ziel = verweis(p.rest);
+  return `<li class="ing"><span class="qty">${esc(p.qty)}</span><span class="ingtext">${ziel ? `<a class="reflink" href="#/rezept/${encodeURIComponent(ziel)}">${esc(p.rest)}</a>` : esc(p.rest)}</span></li>`;
 };
+/* Verweis auf ein anderes Rezept: „Hefeteig (siehe Rezept)“, „1 x Hefeteig (siehe Hefeteig süß)“ → Link zu „Hefeteig (süß)“ */
+function verweis(t) {
+  const m = /^\s*(?:x\s+)?([A-Za-zÄÖÜäöüß-]+)[^(]*\(siehe\s+([^)]*)\)/i.exec(String(t || ''));
+  if (!m) return '';
+  const worte = s => NORM(s).replace(/[()]/g, ' ').split(/\s+/).filter(w => w.length > 1);
+  const such = /^rezept$/i.test(m[2].trim()) ? [m[1]] : [m[2]];
+  const ws = worte(such[0]); if (!ws.length) return '';
+  const treffer = Object.entries(view.recipes).filter(([i, r]) => { const n = worte(r.name || ''); return ws.every(w => n.some(x => x.startsWith(w))); });
+  if (!treffer.length) return '';
+  treffer.sort((a, b) => (a[1].name || '').length - (b[1].name || '').length); // kürzester Name = Grundrezept
+  return treffer[0][0];
+}
 
 /* ---------- Garschritte: Ofen/Herd, Temperatur und Zeit aus dem Text erkennen ---------- */
 const DEV_RE = /(holz\s*backofen|holzofen|elektro-?\s*stein\s*backofen|elektro-?\s*steinofen|stein\s*backofen|steinofen|haushalts\s*backofen|auf dem herd|im ofen|backofen)/gi;
