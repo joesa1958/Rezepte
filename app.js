@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 47;
+const APP_VERSION = 48;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -606,9 +606,12 @@ const tmHtml = rows => `<div class="gar">${rows.map(list => `<div class="garrow"
 const stepMarks = (g, text) => { if (g) return garHtml(g, text); const t = tmRows(text); return t ? tmHtml(t) : waitHtml(text); };
 const waitHtml = text => { const t = waitTime(text), geh = istGehen(text); return t || geh ? `<div class="gar"><div class="garrow">${geh ? `<span class="gardev gehdev">${GAR_ICON.geh}Gehzeit</span>` : ''}${t ? `<span class="garchip time">⏱ ${esc(t)}</span>` : ''}</div></div>` : ''; };
 function preheat(steps) { // erster Ofen-Schritt mit Temperatur, als Hinweis zum Vorheizen (o.at = Nummer des Schritts)
-  for (let i = 0; i < steps.length; i++) { const g = garInfo(steps[i]); const o = g && !istGehen(steps[i], g) && g.find(x => x.dev !== 'Herd' && /\d/.test(x.temp)); if (o) return { ...o, at: i }; }
+  for (let i = 0; i < steps.length; i++) { const g = garInfo(steps[i]); const o = g && !istGehen(steps[i], g) && g.find(x => x.dev !== 'Herd' && /\d/.test(x.temp)); if (o) { // geht der Teig vorher im selben Ofen, wird erst danach vorgeheizt (o.ab = erster Schritt danach)
+      let ab = 0; for (let j = i - 1; j >= 0; j--) { const h = garInfo(steps[j]); if (h && istGehen(steps[j], h) && h.some(x => x.dev === o.dev)) { ab = j + 1; break; } }
+      return { ...o, at: i, ab }; } }
   return null;
 }
+const phWhen = o => o ? ` <span class="phwhen">(${o.ab ? `erst nach Schritt ${o.ab}, ` : ''}für Schritt ${o.at + 1})</span>` : '';
 const preheatHtml = (steps, extra = '') => { const o = preheat(steps); return o ? `<div class="preheat">${GAR_ICON.oven}<span><b>Vorheizen:</b> ${esc(o.dev)}${o.mode ? ', ' + esc(o.mode) : ''}, ${esc(o.temp)}${extra}</span></div>` : ''; };
 
 /* ---------- Kochen: Fortschritt nur auf diesem Gerät ---------- */
@@ -1015,7 +1018,7 @@ function vRecipe(id) {
       ${r.ingredients.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">Zutaten</span></div>
         <ul class="card inglist">${r.ingredients.map(t => ingHtml(t, k)).join('')}</ul></section>` : ''}
       ${steps.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">Zubereitung</span></div>
-        ${preheatHtml(steps)}<ol class="card steplist">${((gl, si) => steps.map((s, i) => { const g = gl[i]; return `<li class="${g ? 'garstep' : ''}"><span class="stepn">${i + 1}</span><span class="stepbody">${stepMarks(g, s)}${stepIngHtml(si[i], k)}<span class="steptext">${linkify(s)}</span></span></li>`; }).join(''))(garList(steps), stepIngs(r))}</ol></section>` : ''}
+        ${preheatHtml(steps, phWhen(preheat(steps)))}<ol class="card steplist">${((gl, si) => steps.map((s, i) => { const g = gl[i]; return `<li class="${g ? 'garstep' : ''}"><span class="stepn">${i + 1}</span><span class="stepbody">${stepMarks(g, s)}${stepIngHtml(si[i], k)}<span class="steptext">${linkify(s)}</span></span></li>`; }).join(''))(garList(steps), stepIngs(r))}</ol></section>` : ''}
       ${!note ? naehrHtml(r) : ''}
       ${!note && r.notes ? `<section class="group"><div class="grouphead"><span class="grouptitle">Notizen</span></div><div class="card"><div class="para notes">${linkify(r.notes)}</div></div></section>` : ''}
       ${r.pdf && !note ? `<section class="group"><div class="grouphead"><span class="grouptitle">Original</span></div>${pdfCard(r)}</section>` : ''}
@@ -1149,7 +1152,7 @@ function vCook(id) {
       return `${h}<button class="zrow ${done.has(x.key) ? 'isdone' : ''}" data-act="cookToggle" data-i="${i}"><span class="zbox">${I.tick(16, '#fff', 2.6)}</span>${p.qty ? `<span class="zqty">${esc(p.qty)}</span>` : ''}<span class="ztext">${esc(p.rest)}</span></button>`; }).join('');
     const other = cookSeq(r, 's');
     return `<div class="screen"><div class="run">${head}<div class="cooktitle">${esc(r.name)}</div>${tabs}
-      ${preheatHtml(r.steps, preheat(r.steps) ? ` <span class="phwhen">(für Schritt ${preheat(r.steps).at + 1})</span>` : '')}
+      ${preheatHtml(r.steps, phWhen(preheat(r.steps)))}
       <div class="current zcard"><div class="card zlist">${rows}</div></div>
       ${other.length ? `<button class="done-btn" data-act="cookTab" data-tab="s">Zur Zubereitung ${I.arrow}</button>` : `<button class="done-btn" data-act="cookFinish">${wortKochen(r).fertig}</button>`}
       <div class="runlinks"><button class="later" data-act="cookReset">Alle Haken entfernen</button></div>
@@ -1160,7 +1163,7 @@ function vCook(id) {
   const dots = seq.length <= 24 ? `<div class="kdots">${seq.map((y, i) => `<button class="kdot ${i === ci ? 'on' : ''} ${done.has(y.key) ? 'isdone' : ''}" data-act="cookJump" data-i="${i}" aria-label="Schritt ${i + 1}"></button>`).join('')}</div>` : '';
   return `<div class="screen"><div class="run">${head}
     <div class="cooktitle">${esc(r.name)}</div>${tabs}
-    ${(o => o && x.i < o.at ? preheatHtml(r.steps, ` <span class="phwhen">(für Schritt ${o.at + 1})</span>`) : '')(preheat(r.steps))}
+    ${(o => o && x.i >= o.ab && x.i < o.at ? preheatHtml(r.steps, phWhen(o)) : '')(preheat(r.steps))}
     <div class="current kwrap"><div class="kcard step ${g ? 'garstep' : ''} ${x.text.length > 220 ? 'long' : ''} ${d ? 'isdone' : ''} ${slide}">
       <span class="whead">Schritt ${ci + 1} von ${seq.length}${d ? ' · erledigt' : ''}</span>${stepMarks(g, x.text)}${stepIngHtml(stepIngs(r)[x.i], k)}<div class="ktext">${esc(x.text)}</div>
     </div></div>
