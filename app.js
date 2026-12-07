@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 60;
+const APP_VERSION = 61;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -749,9 +749,17 @@ function stepIngHtml(list, k) {
   if (!list || !list.length) return '';
   return `<span class="stepings">${list.map(t => { const p = ingParts(t, k); return `<span class="sting">${p.qty ? `<b>${esc(p.qty)}</b> ` : ''}${esc(p.rest)}</span>`; }).join('')}</span>`;
 }
+/* schon angefangen? → { tab, ci, n } zum Weitermachen, sonst null (ruft runOf nicht auf, ändert nichts) */
+function laufend(r) {
+  const run = runs[r.id]; if (!run || Date.now() - (run.at || 0) > 48 * 3600e3) return null;
+  if (!(run.done.z || []).length && !(run.done.s || []).length) return null;
+  const seq = cookSeq(r, 's'), done = new Set(run.done.s || []), ci = seq.findIndex(x => !done.has(x.key));
+  if (!(run.done.s || []).length) { const z = cookSeq(r, 'z'), dz = new Set(run.done.z || []); if (z.some(x => !dz.has(x.key))) return { tab: 'z', ci: 0, n: 0 }; }
+  return { tab: 's', ci: ci < 0 ? seq.length - 1 : ci, n: ci < 0 ? 0 : seq[ci].n };
+}
 function runOf(id) {
   const run = runs[id] || (runs[id] = { tab: 'z', done: { z: [], s: [] }, cur: { z: 0, s: 0 }, at: Date.now() });
-  if (Date.now() - (run.at || 0) > 18 * 3600e3) { run.done = { z: [], s: [] }; run.cur = { z: 0, s: 0 }; run.tab = 'z'; } // am nächsten Tag frisch anfangen
+  if (Date.now() - (run.at || 0) > 48 * 3600e3) { run.done = { z: [], s: [] }; run.cur = { z: 0, s: 0 }; run.tab = 'z'; } // nach 2 Tagen frisch anfangen (Kochen mit Pausen, z. B. Kartoffeln abkühlen lassen)
   run.at = Date.now();
   return run;
 }
@@ -1025,7 +1033,9 @@ function vRecipe(id) {
       ${!note && r.serves ? `<div class="stepper"><span>${(r.yieldUnit || 'Personen')}</span><div class="stepbtns">
         <button data-act="serves" data-d="-1" aria-label="Weniger" ${n <= 1 ? 'disabled' : ''}>−</button><b>${n}</b><button data-act="serves" data-d="1" aria-label="Mehr">+</button></div></div>
         ${k !== 1 ? `<div class="hint" style="margin-top:-8px">Mengen für ${n} statt ${r.serves} ${mengeWort(r, r.serves)} umgerechnet · <button class="textbtn small" data-act="servesReset">zurück auf ${r.serves}</button></div>` : ''}` : ''}
-      ${!note && (r.ingredients.length || steps.length) ? `<a class="primary" href="#/rezept/${encodeURIComponent(id)}/kochen" data-act="cookStart">${I.pot} ${wortKochen(r).jetzt}</a>` : ''}
+      ${!note && (r.ingredients.length || steps.length) ? ((lf, w) => lf
+        ? `<a class="primary" href="#/rezept/${encodeURIComponent(id)}/kochen" data-act="cookResume">${I.pot} ${w.weiter}${lf.n ? ` · ab Schritt ${lf.n}` : ''}</a><div class="runlinks"><button class="later" data-act="cookRestart">Neu beginnen</button></div>`
+        : `<a class="primary" href="#/rezept/${encodeURIComponent(id)}/kochen" data-act="cookStart">${I.pot} ${w.jetzt}</a>`)(laufend(r), wortKochen(r)) : ''}
       ${r.ingredients.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">Zutaten</span></div>
         <ul class="card inglist">${r.ingredients.map(t => ingHtml(t, k)).join('')}</ul></section>` : ''}
       ${steps.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">Zubereitung</span></div>
@@ -1133,7 +1143,7 @@ function vCats() {
 
 /* Backrezepte (Backen, Brot …) sagen „backen“ statt „kochen“ */
 const istBacken = r => { const c = cat(r.cat); return /^(backen|brot|brotbacken)$/.test(r.cat || '') || !!(c && /back|brot|kuchen|gebäck|plätzchen|torte|keks/i.test(c.name || '')); };
-const wortKochen = r => istBacken(r) ? { jetzt: 'Jetzt backen', fertig: 'Fertig gebacken', zuletzt: 'Zuletzt gebacken' } : { jetzt: 'Jetzt kochen', fertig: 'Fertig gekocht', zuletzt: 'Zuletzt gekocht' };
+const wortKochen = r => istBacken(r) ? { jetzt: 'Jetzt backen', weiter: 'Weiterbacken', fertig: 'Fertig gebacken', zuletzt: 'Zuletzt gebacken' } : { jetzt: 'Jetzt kochen', weiter: 'Weiterkochen', fertig: 'Fertig gekocht', zuletzt: 'Zuletzt gekocht' };
 /* Kochen: Zutaten-Karte zum Abhaken, Zubereitung als Karteikarten (wischen links/rechts) */
 function vCook(id) {
   const r = view.recipes[id], run = runOf(id), tab = run.tab, k = factor(r);
@@ -1530,6 +1540,8 @@ document.addEventListener('click', e => {
     case 'cookTab': { const run = runOf(id); run.tab = el.dataset.tab; run.review = false; saveRuns(); render(); break; }
     case 'cookStep': { const run = runOf(id), seq = cookSeq(view.recipes[id], run.tab); cookMove(id, Math.max(0, Math.min(seq.length - 1, (run.cur[run.tab] || 0) + +el.dataset.d))); break; }
     case 'cookStart': { const run = runOf(id); run.tab = 'z'; run.review = false; saveRuns(); break; } // „Jetzt kochen“ beginnt immer mit den Zutaten
+    case 'cookResume': { const lf = laufend(view.recipes[id]), run = runOf(id); if (lf) { run.tab = lf.tab; run.cur[lf.tab] = lf.ci; } run.review = false; saveRuns(); break; }
+    case 'cookRestart': { delete runs[id]; saveRuns(); const run = runOf(id); saveRuns(); location.hash = '#/rezept/' + encodeURIComponent(id) + '/kochen'; break; }
     case 'cookJump': cookMove(id, +el.dataset.i); break;
     case 'cookToggle': { const run = runOf(id), seq = cookSeq(view.recipes[id], 'z'), x = seq[+el.dataset.i]; if (!x) break;
       const on = !run.done.z.includes(x.key); run.done.z = on ? [...run.done.z, x.key] : run.done.z.filter(k => k !== x.key); saveRuns();
