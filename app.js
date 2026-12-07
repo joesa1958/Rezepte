@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 51;
+const APP_VERSION = 52;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -558,8 +558,12 @@ function garInfo(text, prevDev) {
   const g = garOne(s, '', prevDev); return g ? [g] : null;
 }
 function garList(steps) { // Garinfos für alle Schritte; ein Schritt ohne Gerät erbt es vom direkt vorigen Garschritt
-  let prev = '';
-  return steps.map(t => { const g = garInfo(t, prev); prev = g ? g[g.length - 1].dev : ''; return g; });
+  let prev = '', ofenGeh = '';
+  return steps.map(t => { let g = garInfo(t, prev);
+    // ging der Teig schon im Ofen, läuft eine spätere Gehzeit ohne Gerät („erneut 30 Min. gehen lassen“) auch dort
+    if (!g && ofenGeh && istGehen(t)) g = [{ dev: ofenGeh, mode: '', temp: '', time: waitTime(t), kern: '' }];
+    if (g) { const geh = istGehen(t, g), o = g.find(x => x.dev !== 'Herd'); if (o) ofenGeh = geh ? o.dev : ''; }
+    prev = g ? g[g.length - 1].dev : ''; return g; });
 }
 const GAR_ICON = {
   Herd: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c1 3 4.5 4.8 4.5 9.2A4.5 4.5 0 0 1 12 17a4.5 4.5 0 0 1-4.5-4.8c0-2 1-3.2 2-4 .2 1.6.9 2.6 2 3C11.2 8.6 11.3 5.4 12 3zM6 21h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
