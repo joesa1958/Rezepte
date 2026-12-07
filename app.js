@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 49;
+const APP_VERSION = 50;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -607,7 +607,10 @@ const stepMarks = (g, text) => { if (g) return garHtml(g, text); const t = tmRow
 const waitHtml = text => { const t = waitTime(text), geh = istGehen(text); return t || geh ? `<div class="gar"><div class="garrow">${geh ? `<span class="gardev gehdev">${GAR_ICON.geh}Gehzeit</span>` : ''}${t ? `<span class="garchip time">⏱ ${esc(t)}</span>` : ''}</div></div>` : ''; };
 function preheat(steps) { // erster Ofen-Schritt mit Temperatur, als Hinweis zum Vorheizen (o.at = Nummer des Schritts)
   for (let i = 0; i < steps.length; i++) { const g = garInfo(steps[i]); const o = g && !istGehen(steps[i], g) && g.find(x => x.dev !== 'Herd' && /\d/.test(x.temp)); if (o) { // geht der Teig vorher im selben Ofen, wird erst danach vorgeheizt (o.ab = erster Schritt danach)
-      let ab = 0; for (let j = i - 1; j >= 0; j--) { const h = garInfo(steps[j]); if (h && istGehen(steps[j], h) && h.some(x => x.dev === o.dev)) { ab = j + 1; break; } }
+      // spätere Gehzeiten ohne eigenes Gerät („erneut 30 Min. gehen lassen“) laufen dann ebenfalls im Ofen
+      let ab = 0, imOfen = false; for (let j = 0; j < i; j++) { const h = garInfo(steps[j]);
+        if (h && istGehen(steps[j], h) && h.some(x => x.dev === o.dev)) { imOfen = true; ab = j + 1; }
+        else if (imOfen && !h && istGehen(steps[j])) ab = j + 1; }
       return { ...o, at: i, ab }; } }
   return null;
 }
