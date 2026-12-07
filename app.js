@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 61;
+const APP_VERSION = 62;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -805,12 +805,12 @@ function homeBody() {
   if (search.trim()) return `<section class="group"><div class="grouphead"><span class="grouptitle">Suche</span></div>${searchHtml()}</section>`;
   const all = Object.values(view.recipes);
   const planned = all.filter(r => r.planned).sort((a, b) => a.planned.localeCompare(b.planned)).slice(0, 4); // zuerst vorgemerkt zuerst
-  const recent = all.filter(r => r.cooked).sort((a, b) => b.cooked.localeCompare(a.cooked)).slice(0, 4);
+  const weiter = all.filter(r => laufend(r)).sort((a, b) => (runs[b.id].at || 0) - (runs[a.id].at || 0)).slice(0, 4);
   const loose = recipesIn('');
-  // kleine Kacheln, vier nebeneinander, damit „Demnächst geplant“ und „Zuletzt gekocht“ zusammen auf den Startbildschirm passen
-  const tiles = (title, list) => list.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">${title}</span></div>
-      <div class="recent">${list.map(r => `<a class="rcard" href="#/rezept/${encodeURIComponent(r.id)}">${thumb(r, 'rphoto')}<span class="rname">${esc(r.name)}</span></a>`).join('')}</div></section>` : '';
-  return `${tiles('Demnächst geplant', planned)}${tiles('Zuletzt gekocht', recent)}
+  // kleine Kacheln: „Zum Weiterkochen“ (angefangen, nur dieses Gerät) und „Demnächst geplant“
+  const tiles = (title, list, act) => list.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">${title}</span></div>
+      <div class="recent">${list.map(r => `<a class="rcard" href="#/rezept/${encodeURIComponent(r.id)}${act ? '/kochen" data-act="' + act + '" data-id="' + esc(r.id) : ''}">${thumb(r, 'rphoto')}<span class="rname">${esc(r.name)}</span></a>`).join('')}</div></section>` : '';
+  return `${tiles('Zum Weiterkochen', weiter, 'cookResume')}${tiles('Demnächst geplant', planned)}
     <section class="group"><div class="grouphead"><span class="grouptitle">Kategorien</span></div>
       <div class="catgrid">${view.cats.map(c => { const [bg, fg] = FARBEN[c.color] || FARBEN.grau, n = recipesIn(c.id).length;
         return `<a class="cattile" href="#/kategorie/${encodeURIComponent(c.id)}"><span class="catdot" style="background:${bg};color:${fg}">${katSvg(symName(c))}</span><span class="catname">${esc(c.name)}</span><span class="catn">${n || ''}</span></a>`; }).join('')}
@@ -1540,7 +1540,7 @@ document.addEventListener('click', e => {
     case 'cookTab': { const run = runOf(id); run.tab = el.dataset.tab; run.review = false; saveRuns(); render(); break; }
     case 'cookStep': { const run = runOf(id), seq = cookSeq(view.recipes[id], run.tab); cookMove(id, Math.max(0, Math.min(seq.length - 1, (run.cur[run.tab] || 0) + +el.dataset.d))); break; }
     case 'cookStart': { const run = runOf(id); run.tab = 'z'; run.review = false; saveRuns(); break; } // „Jetzt kochen“ beginnt immer mit den Zutaten
-    case 'cookResume': { const lf = laufend(view.recipes[id]), run = runOf(id); if (lf) { run.tab = lf.tab; run.cur[lf.tab] = lf.ci; } run.review = false; saveRuns(); break; }
+    case 'cookResume': { const id = el.dataset.id || r.id, lf = laufend(view.recipes[id]), run = runOf(id); if (lf) { run.tab = lf.tab; run.cur[lf.tab] = lf.ci; } run.review = false; saveRuns(); break; }
     case 'cookRestart': { delete runs[id]; saveRuns(); const run = runOf(id); saveRuns(); location.hash = '#/rezept/' + encodeURIComponent(id) + '/kochen'; break; }
     case 'cookJump': cookMove(id, +el.dataset.i); break;
     case 'cookToggle': { const run = runOf(id), seq = cookSeq(view.recipes[id], 'z'), x = seq[+el.dataset.i]; if (!x) break;
