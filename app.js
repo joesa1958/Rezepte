@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 50;
+const APP_VERSION = 51;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -1021,7 +1021,7 @@ function vRecipe(id) {
       ${r.ingredients.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">Zutaten</span></div>
         <ul class="card inglist">${r.ingredients.map(t => ingHtml(t, k)).join('')}</ul></section>` : ''}
       ${steps.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">Zubereitung</span></div>
-        ${(o => o && !o.ab ? preheatHtml(steps, phWhen(o)) : '')(preheat(steps))}<ol class="card steplist">${((gl, si, ph) => steps.map((s, i) => { const g = gl[i]; return `${ph && ph.ab === i ? `<li class="phli">${preheatHtml(steps, ` <span class="phwhen">(jetzt, für Schritt ${ph.at + 1})</span>`)}</li>` : ''}<li class="${g ? 'garstep' : ''}"><span class="stepn">${i + 1}</span><span class="stepbody">${stepMarks(g, s)}${stepIngHtml(si[i], k)}<span class="steptext">${linkify(s)}</span></span></li>`; }).join(''))(garList(steps), stepIngs(r), preheat(steps))}</ol></section>` : ''}
+        ${preheatHtml(steps, phWhen(preheat(steps)))}<ol class="card steplist">${((gl, si) => steps.map((s, i) => { const g = gl[i]; return `<li class="${g ? 'garstep' : ''}"><span class="stepn">${i + 1}</span><span class="stepbody">${stepMarks(g, s)}${stepIngHtml(si[i], k)}<span class="steptext">${linkify(s)}</span></span></li>`; }).join(''))(garList(steps), stepIngs(r))}</ol></section>` : ''}
       ${!note ? naehrHtml(r) : ''}
       ${!note && r.notes ? `<section class="group"><div class="grouphead"><span class="grouptitle">Notizen</span></div><div class="card"><div class="para notes">${linkify(r.notes)}</div></div></section>` : ''}
       ${r.pdf && !note ? `<section class="group"><div class="grouphead"><span class="grouptitle">Original</span></div>${pdfCard(r)}</section>` : ''}
