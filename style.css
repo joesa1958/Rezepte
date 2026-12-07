@@ -696,3 +696,13 @@ textarea.tnotesview:focus { background: var(--bg); border-radius: 8px; box-shado
 .pdfsheet { width: 100%; max-width: 420px; padding: 18px; display: grid; gap: 14px; text-align: center; font-size: 17px; }
 .pdfsheet .primary { display: flex; align-items: center; justify-content: center; gap: 8px; }
 .reflink { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+/* Zeiten unter dem Rezeptnamen */
+.zeiten { display: flex; flex-wrap: wrap; gap: 6px; margin: -4px 0 14px; }
+.zeit { display: flex; flex-direction: column; background: var(--card, #fff); border: 1px solid var(--line2); border-radius: 10px; padding: 5px 10px; line-height: 1.2; }
+.zeit small { font-size: 11px; color: var(--muted, #6b6b6b); }
+.zeit b { font-size: 14px; font-variant-numeric: tabular-nums; }
+.zeit.ges b { color: var(--accent); }
+.zeitedit .field input { max-width: 140px; }
+.zeiten { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 5px; }
+.zeit { padding: 5px 7px; min-width: 0; }
+.zeit b { font-size: 13px; }

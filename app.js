@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 45;
+const APP_VERSION = 46;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -920,6 +920,7 @@ async function recipePdf(id) {
   const kopf = t => { y += 4; platz(14); text(t.toUpperCase(), L, W, 9, 'bold', [110, 110, 100]); y += 1.5; doc.setDrawColor(220, 216, 205); doc.line(L, y, L + W, y); y += 2.5; };
   if (foto) { let h = W * foto.h / foto.w, w = W; if (h > 80) { h = 80; w = h * foto.w / foto.h; } doc.addImage(foto.url, 'JPEG', L, y, w, h); y += h + 6; }
   text(r.name || 'Rezept', L, W, 20, 'bold', [28, 36, 33], .5); y += 1;
+  if (!note && zeitenListe(r).length) text(zeitenListe(r).map(([a, b]) => a + ': ' + fmtDauer(b)).join('   ·   '), L, W, 10, 'normal', [90, 90, 85]);
   if (!note && r.serves) text(`Für ${n} ${mengeWort(r, n)}`, L, W, 11, 'normal', [90, 90, 85]);
   if (!note && r.ingredients.length) {
     kopf('Zutaten');
@@ -964,6 +965,26 @@ async function pdfStart(id) {
   if (await sharePdf(file)) return;
   pdfReady = file; render(); // iPhone braucht für „Teilen“ einen neuen Tipp
 }
+/* Zeiten: r.times = { arbeit, garen, ruhe } in Minuten; Gesamtzeit = Summe */
+const fmtDauer = m => { m = Math.round(m); if (m >= 1440) { const d = Math.round(m / 720) / 2; return String(d).replace('.', ',') + (d === 1 ? ' Tag' : ' Tage'); } const h = Math.floor(m / 60), mi = m % 60; return h ? h + ' Std.' + (mi ? ' ' + mi + ' Min.' : '') : mi + ' Min.'; };
+function zeitenListe(r) {
+  const z = r.times; if (!z) return [];
+  const l = [];
+  if (z.arbeit) l.push(['Arbeitszeit', z.arbeit]);
+  if (z.garen) l.push([istBacken(r) ? 'Backzeit' : 'Kochzeit', z.garen]);
+  if (z.ruhe) l.push(['Ruhezeit', z.ruhe]);
+  const g = (z.arbeit || 0) + (z.garen || 0) + (z.ruhe || 0);
+  if (l.length > 1) l.push(['Gesamt', g]);
+  return l;
+}
+function zeitenHtml(r) {
+  const l = zeitenListe(r); if (!l.length) return '';
+  return `<div class="zeiten">${l.map(([k, v]) => `<span class="zeit${k === 'Gesamt' ? ' ges' : ''}"><small>${k}</small><b>${fmtDauer(v)}</b></span>`).join('')}</div>`;
+}
+function zeitenEdit(r) {
+  const z = r.times || {}, f = (k, lab) => `<div class="field"><label>${lab} (Minuten)</label><input data-zeit="${k}" inputmode="numeric" value="${z[k] || ''}" placeholder="–"></div>`;
+  return `<section class="group"><div class="grouphead"><span class="grouptitle">Zeiten</span></div><div class="card zeitedit">${f('arbeit', 'Arbeitszeit')}${f('garen', istBacken(r) ? 'Backzeit' : 'Kochzeit')}${f('ruhe', 'Ruhezeit')}<div class="hint" style="padding:0 16px 12px">Die Gesamtzeit rechnet die App selbst. Leer lassen, wenn es nicht passt.</div></div></section>`;
+}
 function vRecipe(id) {
   const r = view.recipes[id], c = cat(r.cat), k = factor(r), n = servings[id] || r.serves;
   const src = photoSrc(r.photo), [bg, fg] = catColor(r.cat);
@@ -979,6 +1000,7 @@ function vRecipe(id) {
     </div>
     <main class="content">
       <h1 class="rtitle">${esc(r.name || 'Ohne Namen')}</h1>
+      ${!isNote(r) ? zeitenHtml(r) : ''}
       ${note && r.pdf ? pdfCard(r) : ''}
       ${note ? `${r.notes ? `<div class="card">${noteHtml(r.notes)}</div>` : r.pdf ? '' : `<div class="card"><div class="empty">Diese Notiz ist noch leer. Über den Stift oben schreibst du den Text.</div></div>`}` : ''}
       ${!note && r.serves ? `<div class="stepper"><span>${(r.yieldUnit || 'Personen')}</span><div class="stepbtns">
@@ -1053,6 +1075,7 @@ function vEdit(id) {
       <section class="group"><div class="grouphead"><span class="grouptitle">Notizen und Quelle</span></div>
         <div class="card"><div class="field"><label for="f-notes">Notizen</label><textarea id="f-notes" data-f="notes" rows="3" placeholder="Tipps, Varianten, was beim letzten Mal anders war">${esc(r.notes || '')}</textarea></div>
         <div class="field"><label for="f-source">Quelle (Link oder Buch)</label><input id="f-source" data-f="source" value="${esc(r.source || '')}" placeholder="https://… oder „Kochbuch S. 42“" autocapitalize="off"></div></div></section>
+      ${zeitenEdit(r)}
       ${naehrEdit(r)}
       <section class="group"><div class="grouphead"><span class="grouptitle">${wortKochen(r).zuletzt}</span></div>
         <div class="card"><div class="field"><label for="f-cooked">Datum</label><input id="f-cooked" type="date" data-act="cookedDate" value="${r.cooked ? isoDay(r.cooked) : ''}"></div>
@@ -1489,6 +1512,12 @@ const splitSteps = v => v.replace(/\r/g, '').split(/\n\s*\n/).map(s => s.trim())
 const splitLines = v => v.replace(/\r/g, '').split('\n').map(s => s.trim()).filter(Boolean);
 document.addEventListener('change', async e => {
   const t = e.target, r = route();
+  if (t.matches('[data-zeit]') && r.v === 'edit') {
+    const z = {};
+    for (const inp of document.querySelectorAll('[data-zeit]')) { const x = parseInt(inp.value, 10); if (x > 0) z[inp.dataset.zeit] = x; }
+    commit({ t: 'setRecipe', id: r.id, patch: { times: Object.keys(z).length ? z : null } }, true);
+    return;
+  }
   if (t.matches('[data-nut]') && r.v === 'edit') {
     const n = JSON.parse(JSON.stringify(view.recipes[r.id].nutrition || {}));
     for (const inp of document.querySelectorAll('[data-nut]')) {
