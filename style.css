@@ -711,7 +711,7 @@ textarea.tnotesview:focus { background: var(--bg); border-radius: 8px; box-shado
 .zeit { padding: 5px 7px; min-width: 0; }
 .zeit b { font-size: 13px; }
 
-.linkkarte { display: flex; align-items: center; gap: 12px; margin: 4px 0 16px; padding: 14px 16px; border-radius: 14px; background: #2f6b4f; color: #fff; text-decoration: none; }
+.linkkarte { display: flex; align-items: center; gap: 12px; margin: 4px 0 16px; padding: 14px 16px; border-radius: 14px; background: #e4f1e9; border: 1px solid rgba(47, 107, 79, .25); color: #2f6b4f; text-decoration: none; }
 .linkkarte svg { flex: none; }
 .linkkarte span:not(.chev) { flex: 1; display: flex; flex-direction: column; gap: 2px; }
 .linkkarte b { font-size: 17px; }
