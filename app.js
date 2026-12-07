@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 59;
+const APP_VERSION = 60;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -1275,7 +1275,7 @@ function vNew(catId) {
           <div class="field"><div class="srcpick">${NEW_SRC.map(([k, t]) => `<button class="${k === newSrc ? 'on' : ''}" data-act="newSrc" data-src="${k}">${t}</button>`).join('')}</div></div>
           <div class="field src-selbst"><span class="hint" style="padding:0">Nach „Anlegen“ trägst du Zutaten und Schritte selbst ein.</span></div>
           <div class="field src-cookidoo"><label for="n-cook">Cookidoo-Link</label><input id="n-cook" type="url" placeholder="https://cookidoo.de/recipes/…" autocapitalize="off" autocomplete="off">
-            <span class="hint" style="padding:0">In Cookidoo beim Rezept auf Teilen › Link kopieren, dann hier einfügen.</span></div>
+            <span class="hint" style="padding:0">In Cookidoo beim Rezept auf Teilen › Kopieren, dann hier einfügen. Den Namen übernimmt die App, wenn das Feld oben leer ist.</span></div>
           <div class="field src-pdf"><label class="secondary filebtn">${I.doc} <span id="n-filename">PDF auswählen</span><input type="file" accept="application/pdf,.pdf" id="n-file" hidden></label>
             <label class="chk"><input type="checkbox" id="n-raw"> Nur ablegen, nicht auslesen (z. B. Kursunterlagen)</label></div>
           <div class="field src-web"><textarea id="n-text" rows="6" placeholder="Auf der Webseite das Rezept markieren, kopieren und hier einfügen"></textarea></div>
@@ -1431,14 +1431,20 @@ async function importRecipe({ text, file, link, catId, name }) {
   }
 }
 
+/* geteilter Text („Schau dir dieses köstliche Rezept an …: Apfelmus https://cookidoo.de/…“) → nur Link, Name davor */
+function teilText(t) {
+  t = String(t || '').trim(); const m = t.match(/https?:\/\/\S+/i); if (!m) return { link: '', name: '' };
+  const vor = t.slice(0, m.index).trim(), i = vor.lastIndexOf(':');
+  return { link: m[0].replace(/[).,;]+$/, ''), name: m[0] === t ? '' : clean1((i >= 0 ? vor.slice(i + 1) : vor).trim()) };
+}
 async function newCreate() {
   const name = (($('#n-name') || {}).value || '').trim(), catId = ($('#n-cat') || {}).value || '';
   if (newSrc === 'selbst') { if (!name) { toast('Bitte zuerst einen Namen eintragen'); $('#n-name').focus(); return; } newRecipe(catId, name); return; }
   if (newSrc === 'cookidoo') {
-    const link = (($('#n-cook') || {}).value || '').trim();
-    if (!/^https?:\/\/\S+$/i.test(link)) { toast('Bitte den Cookidoo-Link einfügen'); $('#n-cook').focus(); return; }
-    if (!name) { toast('Bitte zuerst einen Namen eintragen'); $('#n-name').focus(); return; }
-    const id = uid(); commit({ t: 'setRecipe', id, patch: { name, cat: catId, serves: null, ingredients: [], steps: [], source: link } }, true);
+    const tt = teilText(($('#n-cook') || {}).value), link = tt.link, nm = name || tt.name;
+    if (!link) { toast('Bitte den Cookidoo-Link einfügen'); $('#n-cook').focus(); return; }
+    if (!nm) { toast('Bitte zuerst einen Namen eintragen'); $('#n-name').focus(); return; }
+    const id = uid(); commit({ t: 'setRecipe', id, patch: { name: nm, cat: catId, serves: null, ingredients: [], steps: [], source: link } }, true);
     location.hash = '#/rezept/' + encodeURIComponent(id); return;
   }
   if (newSrc === 'pdf') {
@@ -1552,6 +1558,7 @@ document.addEventListener('click', e => {
   }
 });
 document.addEventListener('input', e => {
+  if (e.target.id === 'n-cook') { const tt = teilText(e.target.value); if (tt.link && tt.link !== e.target.value.trim()) { e.target.value = tt.link; const n = $('#n-name'); if (n && !n.value.trim() && tt.name) n.value = tt.name; } }
   const t = e.target;
   if (t.matches('[data-act="search"]')) { search = t.value; const b = $('#homebody'); if (b) b.innerHTML = homeBody(); return; }
   if (t.matches('textarea')) { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; }
@@ -1582,6 +1589,7 @@ document.addEventListener('change', async e => {
     if (f === 'ingredients') v = splitLines(v); else if (f === 'steps') v = splitSteps(v);
     else if (f === 'serves') v = parseInt(v, 10) > 0 ? Math.min(99, parseInt(v, 10)) : null;
     else v = v.trim();
+    if (f === 'source' && /https?:\/\//i.test(v)) { const tt = teilText(v); if (tt.link) { v = tt.link; t.value = v; } }
     if (JSON.stringify(v) === JSON.stringify(rec[f] ?? (f === 'serves' ? null : ''))) return;
     commit({ t: 'setRecipe', id: r.id, patch: { [f]: v } }, true);
     if (f === 'serves' || f === 'yieldUnit') delete servings[r.id];
