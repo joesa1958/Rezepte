@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 62;
+const APP_VERSION = 63;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -804,7 +804,7 @@ function searchHtml() {
 function homeBody() {
   if (search.trim()) return `<section class="group"><div class="grouphead"><span class="grouptitle">Suche</span></div>${searchHtml()}</section>`;
   const all = Object.values(view.recipes);
-  const planned = all.filter(r => r.planned).sort((a, b) => a.planned.localeCompare(b.planned)).slice(0, 4); // zuerst vorgemerkt zuerst
+  const planned = all.filter(r => r.planned && !laufend(r)).sort((a, b) => a.planned.localeCompare(b.planned)).slice(0, 4); // zuerst vorgemerkt zuerst
   const weiter = all.filter(r => laufend(r)).sort((a, b) => (runs[b.id].at || 0) - (runs[a.id].at || 0)).slice(0, 4);
   const loose = recipesIn('');
   // kleine Kacheln: „Zum Weiterkochen“ (angefangen, nur dieses Gerät) und „Demnächst geplant“
