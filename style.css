@@ -551,6 +551,9 @@ textarea.tnotesview:focus { background: var(--bg); border-radius: 8px; box-shado
 .garchip.temp { font-size: 16px; }
 .preheat { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; padding: 10px 14px; border-radius: 12px; background: rgba(232, 124, 40, .09); color: #7a3a0c; font-size: 15px; }
 .preheat svg { flex: none; color: #b5520f; }
+.steplist li.phli { display: block; padding: 8px 0; border-top-color: transparent; }
+.steplist li.phli + li { border-top-color: transparent; }
+.steplist li.phli .preheat { margin: 0; }
 .w0.garstep { gap: 10px; }
 .w0.garstep .gar { margin: 2px 0 4px; }
 .w0.garstep .garchip { font-size: 18px; min-height: 34px; padding: 3px 12px; border-radius: 17px; }
