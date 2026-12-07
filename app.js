@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 52;
+const APP_VERSION = 53;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -619,6 +619,10 @@ function preheat(steps) { // erster Ofen-Schritt mit Temperatur, als Hinweis zum
   return null;
 }
 const phWhen = o => o ? ` <span class="phwhen">(${o.ab ? `erst nach Schritt ${o.ab}, ` : ''}für Schritt ${o.at + 1})</span>` : '';
+/* eigener Schritt „Vorheizen“ (nicht nummeriert, Rezepttext bleibt): nach der letzten Gehzeit im Ofen, sonst direkt vor dem Schritt vor dem Backschritt */
+const vorheizPos = o => o ? (o.ab || Math.max(0, o.at - 1)) : -1;
+const vorheizText = o => `Backofen vorheizen${o.dev !== 'Backofen' ? ' (' + o.dev + ')' : ''}: ${o.mode ? o.mode + ', ' : ''}${o.temp} – für Schritt ${o.at + 1}.`;
+const vorheizLi = o => `<li class="garstep vorheiz"><span class="stepn">${GAR_ICON.oven}</span><span class="stepbody"><span class="gar"><span class="garrow"><span class="gardev">${GAR_ICON.oven}Vorheizen</span><span class="garchip temp">${esc(o.temp)}</span></span></span><span class="steptext">${esc(vorheizText(o))}</span></span></li>`;
 const preheatHtml = (steps, extra = '') => { const o = preheat(steps); return o ? `<div class="preheat">${GAR_ICON.oven}<span><b>Vorheizen:</b> ${esc(o.dev)}${o.mode ? ', ' + esc(o.mode) : ''}, ${esc(o.temp)}${extra}</span></div>` : ''; };
 
 /* ---------- Kochen: Fortschritt nur auf diesem Gerät ---------- */
@@ -627,7 +631,9 @@ const saveRuns = () => lsSet('runs', runs);
 const runKey = (i, t) => i + ':' + t;
 function cookSeq(r, tab) { // abzuhakende Punkte: Zutaten ohne Zwischenüberschriften, Schritte
   if (tab === 'z') { let head = ''; return r.ingredients.map((t, i) => { const p = ingParts(t); if (p.head) { head = p.head; return null; } return { key: runKey(i, t), i, text: t, head }; }).filter(Boolean); }
-  return r.steps.map((t, i) => ({ key: runKey(i, t), i, text: t, n: i + 1 }));
+  const seq = r.steps.map((t, i) => ({ key: runKey(i, t), i, text: t, n: i + 1 }));
+  const o = preheat(r.steps); if (o) seq.splice(vorheizPos(o), 0, { key: 'vorheizen', i: -1, text: vorheizText(o), vh: o });
+  return seq;
 }
 /* Welche Zutaten gehören zu welchem Schritt? Erkannt an den Hauptwörtern (groß geschrieben) des Zutatennamens.
    Jede Zutat steht beim ersten Schritt, der sie nennt. Zusammengesetzte Wörter zählen auch über ihr Ende
@@ -1025,7 +1031,7 @@ function vRecipe(id) {
       ${r.ingredients.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">Zutaten</span></div>
         <ul class="card inglist">${r.ingredients.map(t => ingHtml(t, k)).join('')}</ul></section>` : ''}
       ${steps.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">Zubereitung</span></div>
-        ${preheatHtml(steps, phWhen(preheat(steps)))}<ol class="card steplist">${((gl, si) => steps.map((s, i) => { const g = gl[i]; return `<li class="${g ? 'garstep' : ''}"><span class="stepn">${i + 1}</span><span class="stepbody">${stepMarks(g, s)}${stepIngHtml(si[i], k)}<span class="steptext">${linkify(s)}</span></span></li>`; }).join(''))(garList(steps), stepIngs(r))}</ol></section>` : ''}
+        ${preheatHtml(steps, phWhen(preheat(steps)))}<ol class="card steplist">${((gl, si, ph) => steps.map((s, i) => { const g = gl[i]; return `${ph && vorheizPos(ph) === i ? vorheizLi(ph) : ''}<li class="${g ? 'garstep' : ''}"><span class="stepn">${i + 1}</span><span class="stepbody">${stepMarks(g, s)}${stepIngHtml(si[i], k)}<span class="steptext">${linkify(s)}</span></span></li>`; }).join(''))(garList(steps), stepIngs(r), preheat(steps))}</ol></section>` : ''}
       ${!note ? naehrHtml(r) : ''}
       ${!note && r.notes ? `<section class="group"><div class="grouphead"><span class="grouptitle">Notizen</span></div><div class="card"><div class="para notes">${linkify(r.notes)}</div></div></section>` : ''}
       ${r.pdf && !note ? `<section class="group"><div class="grouphead"><span class="grouptitle">Original</span></div>${pdfCard(r)}</section>` : ''}
@@ -1166,13 +1172,12 @@ function vCook(id) {
     </div></div>`;
   }
   const ci = Math.max(0, Math.min(seq.length - 1, run.cur[tab] || 0)), x = seq[ci], d = done.has(x.key);
-  const g = garList(r.steps)[x.i], slide = cardSlide; cardSlide = '';
+  const g = x.vh ? null : garList(r.steps)[x.i], slide = cardSlide; cardSlide = '';
   const dots = seq.length <= 24 ? `<div class="kdots">${seq.map((y, i) => `<button class="kdot ${i === ci ? 'on' : ''} ${done.has(y.key) ? 'isdone' : ''}" data-act="cookJump" data-i="${i}" aria-label="Schritt ${i + 1}"></button>`).join('')}</div>` : '';
   return `<div class="screen"><div class="run">${head}
     <div class="cooktitle">${esc(r.name)}</div>${tabs}
-    ${(o => o && x.i >= o.ab && x.i < o.at ? preheatHtml(r.steps, phWhen(o)) : '')(preheat(r.steps))}
-    <div class="current kwrap"><div class="kcard step ${g ? 'garstep' : ''} ${x.text.length > 220 ? 'long' : ''} ${d ? 'isdone' : ''} ${slide}">
-      <span class="whead">Schritt ${ci + 1} von ${seq.length}${d ? ' · erledigt' : ''}</span>${stepMarks(g, x.text)}${stepIngHtml(stepIngs(r)[x.i], k)}<div class="ktext">${esc(x.text)}</div>
+    <div class="current kwrap"><div class="kcard step ${g || x.vh ? 'garstep' : ''} ${x.text.length > 220 ? 'long' : ''} ${d ? 'isdone' : ''} ${slide}">
+      <span class="whead">${x.vh ? 'Vorheizen' : `Schritt ${x.n} von ${r.steps.length}`}${d ? ' · erledigt' : ''}</span>${x.vh ? `<div class="gar"><div class="garrow"><span class="gardev">${GAR_ICON.oven}${esc(x.vh.dev)}${x.vh.mode ? ` · ${esc(x.vh.mode)}` : ''}</span><span class="garchip temp">${esc(x.vh.temp)}</span></div></div>` : stepMarks(g, x.text) + stepIngHtml(stepIngs(r)[x.i], k)}<div class="ktext">${esc(x.text)}</div>
     </div></div>
     ${dots}
     ${d ? `<button class="done-btn undo" data-act="cookUndo">Wieder offen</button>`
