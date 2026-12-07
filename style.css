@@ -710,6 +710,3 @@ textarea.tnotesview:focus { background: var(--bg); border-radius: 8px; box-shado
 .zeiten { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 5px; }
 .zeit { padding: 5px 7px; min-width: 0; }
 .zeit b { font-size: 13px; }
-
-.steplist li.vorheiz .stepn svg { width: 16px; height: 16px; }
-.steplist li.vorheiz .steptext { color: #7a3a0c; }
