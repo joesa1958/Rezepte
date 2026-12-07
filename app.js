@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 46;
+const APP_VERSION = 47;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -564,9 +564,14 @@ function garList(steps) { // Garinfos für alle Schritte; ein Schritt ohne Gerä
 const GAR_ICON = {
   Herd: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c1 3 4.5 4.8 4.5 9.2A4.5 4.5 0 0 1 12 17a4.5 4.5 0 0 1-4.5-4.8c0-2 1-3.2 2-4 .2 1.6.9 2.6 2 3C11.2 8.6 11.3 5.4 12 3zM6 21h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   oven: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="7" y="10" width="10" height="7" rx="1.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7.5 7h.01M11 7h.01M14.5 7h2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+  tm: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h12l-1.4 11.2A2 2 0 0 1 13.6 20H8.4a2 2 0 0 1-2-1.8L5 7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M16.6 9.5h1.9a1.5 1.5 0 0 1 1.5 1.5v3a1.5 1.5 0 0 1-1.5 1.5h-2.4M4 7h14M9 4h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M8.5 14.5l2.5-2 2.5 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  geh: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 14h17l-1.6 5.2A2 2 0 0 1 17 20.6H7a2 2 0 0 1-1.9-1.4L3.5 14z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M6 14c0-3.4 2.7-5.6 6-5.6s6 2.2 6 5.6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.5v4M10 4.3l2-1.8 2 1.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 };
-const garHtml = list => `<div class="gar">${list.map(g => `<div class="garrow"><span class="gardev">${g.dev === 'Herd' ? GAR_ICON.Herd : GAR_ICON.oven}${esc(g.dev)}${g.mode ? ` · ${esc(g.mode)}` : ''}</span>
-  ${g.temp ? `<span class="garchip temp">${esc(g.temp)}</span>` : ''}${g.time ? `<span class="garchip time">⏱ ${esc(g.time)}</span>` : ''}${g.kern ? `<span class="garchip">Kern ${esc(g.kern)}</span>` : ''}</div>`).join('')}</div>`;
+/* Gehzeit: Teig „gehen lassen“, Stock-/Stückgare – auch im Ofen bei wenig Hitze (bis 60 °C) */
+const GEH_RE = /\bgehen\b|\bgehzeit|gare\b|gärzeit|\bgären/i;
+const istGehen = (text, g) => GEH_RE.test(String(text || '')) && !(g || []).some(x => { const n = parseInt(String(x.temp || '').replace(/[^\d].*$/, ''), 10); return n > 60; });
+const garHtml = (list, text) => { const geh = istGehen(text, list); return `<div class="gar">${list.map(g => `<div class="garrow">${geh ? `<span class="gardev gehdev">${GAR_ICON.geh}Gehzeit · ${esc(g.dev)}</span>` : `<span class="gardev">${g.dev === 'Herd' ? GAR_ICON.Herd : GAR_ICON.oven}${esc(g.dev)}${g.mode ? ` · ${esc(g.mode)}` : ''}</span>`}
+  ${g.temp ? `<span class="garchip temp">${esc(g.temp)}</span>` : ''}${g.time ? `<span class="garchip time">⏱ ${esc(g.time)}</span>` : ''}${g.kern ? `<span class="garchip">Kern ${esc(g.kern)}</span>` : ''}</div>`).join('')}</div>`; };
 /* Zeit in einem Schritt ohne Gerät (z. B. „30 Minuten kalt stellen“, „über Nacht ruhen“): nur als Hinweis mit Wecker-Symbol */
 function waitTime(text) {
   const s = String(text || '');
@@ -597,11 +602,11 @@ function tmRows(text) {
   const rows = s.split(/(?<=[.;!])\s+|\s+(?=dann\s)/i).map(tmInfo).filter(x => x && x.some(c => /^⏱|^Stufe|^Teig|^Varoma|°C|^Sanft/.test(c)));
   return rows.length ? rows : null;
 }
-const tmHtml = rows => `<div class="gar">${rows.map(list => `<div class="garrow"><span class="gardev tmdev">TM</span>${list.map(c => `<span class="garchip ${/^⏱/.test(c) ? 'time' : ''}">${esc(c)}</span>`).join('')}</div>`).join('')}</div>`;
-const stepMarks = (g, text) => { if (g) return garHtml(g); const t = tmRows(text); return t ? tmHtml(t) : waitHtml(text); };
-const waitHtml = text => { const t = waitTime(text); return t ? `<div class="gar"><div class="garrow"><span class="garchip time">⏱ ${esc(t)}</span></div></div>` : ''; };
+const tmHtml = rows => `<div class="gar">${rows.map(list => `<div class="garrow"><span class="gardev tmdev">${GAR_ICON.tm}Thermomix</span>${list.map(c => `<span class="garchip ${/^⏱/.test(c) ? 'time' : ''}">${esc(c)}</span>`).join('')}</div>`).join('')}</div>`;
+const stepMarks = (g, text) => { if (g) return garHtml(g, text); const t = tmRows(text); return t ? tmHtml(t) : waitHtml(text); };
+const waitHtml = text => { const t = waitTime(text), geh = istGehen(text); return t || geh ? `<div class="gar"><div class="garrow">${geh ? `<span class="gardev gehdev">${GAR_ICON.geh}Gehzeit</span>` : ''}${t ? `<span class="garchip time">⏱ ${esc(t)}</span>` : ''}</div></div>` : ''; };
 function preheat(steps) { // erster Ofen-Schritt mit Temperatur, als Hinweis zum Vorheizen (o.at = Nummer des Schritts)
-  for (let i = 0; i < steps.length; i++) { const g = garInfo(steps[i]); const o = g && g.find(x => x.dev !== 'Herd' && /\d/.test(x.temp)); if (o) return { ...o, at: i }; }
+  for (let i = 0; i < steps.length; i++) { const g = garInfo(steps[i]); const o = g && !istGehen(steps[i], g) && g.find(x => x.dev !== 'Herd' && /\d/.test(x.temp)); if (o) return { ...o, at: i }; }
   return null;
 }
 const preheatHtml = (steps, extra = '') => { const o = preheat(steps); return o ? `<div class="preheat">${GAR_ICON.oven}<span><b>Vorheizen:</b> ${esc(o.dev)}${o.mode ? ', ' + esc(o.mode) : ''}, ${esc(o.temp)}${extra}</span></div>` : ''; };
