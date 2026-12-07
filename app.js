@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 54;
+const APP_VERSION = 55;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -625,6 +625,9 @@ const preheatHtml = (steps, extra = '') => { const o = preheat(steps); return o 
 const runs = lsGet('runs', {});
 const saveRuns = () => lsSet('runs', runs);
 const runKey = (i, t) => i + ':' + t;
+const istCookidoo = u => /cookidoo\./i.test(String(u || ''));
+const linkNur = r => !isNote(r) && /^(https?:|www\.)/i.test(r.source || '') && !r.ingredients.length && !(r.steps || []).length;
+const linkKarte = r => `<a class="linkkarte" href="${esc(linkHref(r.source))}" target="_blank" rel="noopener">${I.link}<span><b>${istCookidoo(r.source) ? 'Thermomix-Rezept bei Cookidoo öffnen' : 'Rezept öffnen'}</b><small>${esc(/^(https?:|www\.)/i.test(r.source) ? linkShort(r.source) : r.source)}</small></span><span class="chev">${I.chev}</span></a>`;
 function cookSeq(r, tab) { // abzuhakende Punkte: Zutaten ohne Zwischenüberschriften, Schritte
   if (tab === 'z') { let head = ''; return r.ingredients.map((t, i) => { const p = ingParts(t); if (p.head) { head = p.head; return null; } return { key: runKey(i, t), i, text: t, head }; }).filter(Boolean); }
   return r.steps.map((t, i) => ({ key: runKey(i, t), i, text: t, n: i + 1 }));
@@ -775,7 +778,7 @@ function recipeRow(r, sub) {
 const isNote = r => r && r.kind === 'notiz';
 const recipeSub = r => {
   if (isNote(r)) { const first = (r.notes || '').split('\n').map(x => x.trim()).find(Boolean); return 'Notiz' + (first ? ' · ' + first.slice(0, 40) : ''); }
-  if (!r.ingredients.length && !r.steps.length) return r.source ? 'nur Link · noch ergänzen' : 'noch leer';
+  if (!r.ingredients.length && !r.steps.length) return r.source ? (istCookidoo(r.source) ? 'Thermomix · Cookidoo' : 'nur Link') : 'noch leer';
   return [r.serves ? `für ${r.serves} ${mengeWort(r, r.serves)}` : '', r.ingredients.filter(t => !ingParts(t).head).length + ' Zutaten'].filter(Boolean).join(' · ');
 };
 function searchHtml() {
@@ -1015,7 +1018,7 @@ function vRecipe(id) {
     </div>
     <main class="content">
       <h1 class="rtitle">${esc(r.name || 'Ohne Namen')}</h1>
-      ${!isNote(r) ? zeitenHtml(r) : ''}
+      ${!isNote(r) ? zeitenHtml(r) : ''}${linkNur(r) ? linkKarte(r) : ''}
       ${note && r.pdf ? pdfCard(r) : ''}
       ${note ? `${r.notes ? `<div class="card">${noteHtml(r.notes)}</div>` : r.pdf ? '' : `<div class="card"><div class="empty">Diese Notiz ist noch leer. Über den Stift oben schreibst du den Text.</div></div>`}` : ''}
       ${!note && r.serves ? `<div class="stepper"><span>${(r.yieldUnit || 'Personen')}</span><div class="stepbtns">
@@ -1029,8 +1032,8 @@ function vRecipe(id) {
       ${!note ? naehrHtml(r) : ''}
       ${!note && r.notes ? `<section class="group"><div class="grouphead"><span class="grouptitle">Notizen</span></div><div class="card"><div class="para notes">${linkify(r.notes)}</div></div></section>` : ''}
       ${r.pdf && !note ? `<section class="group"><div class="grouphead"><span class="grouptitle">Original</span></div>${pdfCard(r)}</section>` : ''}
-      ${r.source ? `<section class="group"><div class="grouphead"><span class="grouptitle">Quelle</span></div><div class="card"><a class="row" href="${esc(linkHref(r.source))}" target="_blank" rel="noopener">${I.link}<span class="label">${esc(/^(https?:|www\.)/i.test(r.source) ? linkShort(r.source) : r.source)}</span><span class="chev">${I.chev}</span></a></div></section>` : ''}
-      ${!note && !r.ingredients.length && !steps.length ? `<div class="card"><div class="empty">Dieses Rezept ist noch leer. Über den Stift oben trägst du Zutaten und Zubereitung ein.</div></div>` : ''}
+      ${r.source && !linkNur(r) ? `<section class="group"><div class="grouphead"><span class="grouptitle">Quelle</span></div><div class="card"><a class="row" href="${esc(linkHref(r.source))}" target="_blank" rel="noopener">${I.link}<span class="label">${esc(/^(https?:|www\.)/i.test(r.source) ? linkShort(r.source) : r.source)}</span><span class="chev">${I.chev}</span></a></div></section>` : ''}
+      ${!note && !r.ingredients.length && !steps.length && !linkNur(r) ? `<div class="card"><div class="empty">Dieses Rezept ist noch leer. Über den Stift oben trägst du Zutaten und Zubereitung ein.</div></div>` : ''}
       ${r.cooked ? `<p class="hint">${wortKochen(r).zuletzt} am ${fmtDate(r.cooked)}</p>` : ''}
     </main>
   </div>`;
