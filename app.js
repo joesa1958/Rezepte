@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 57;
+const APP_VERSION = 58;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -1257,28 +1257,32 @@ async function wakeLock(on) {
 /* ---------- Aktionen ---------- */
 /* ---------- Neues Rezept und Import ---------- */
 let importBusy = '', importHint = null;
+let newSrc = 'selbst';
+const NEW_SRC = [['selbst', 'Selbst eintippen'], ['cookidoo', 'Cookidoo'], ['pdf', 'PDF'], ['web', 'Webseite']];
 function vNew(catId) {
   const opts = view.cats.map(c => `<option value="${esc(c.id)}" ${c.id === catId ? 'selected' : ''}>${esc(c.name)}</option>`).join('') + `<option value="" ${cat(catId) ? '' : 'selected'}>Ohne Kategorie</option>`;
   const back = cat(catId) ? '#/kategorie/' + encodeURIComponent(catId) : '#/';
   return `<div class="screen">
     <header class="top">${topBar(back, cat(catId) ? cat(catId).name : 'Rezepte', '')}<h1>Neues Rezept</h1></header>
     <main class="content">
-      <div class="card"><div class="field"><label for="n-cat">Kategorie</label><select id="n-cat">${opts}</select></div></div>
       ${importBusy ? `<div class="card"><div class="empty">${esc(importBusy)}</div></div>` : `
-      <section class="group"><div class="grouphead"><span class="grouptitle">Aus einem PDF</span></div>
-        <div class="card"><div class="field">
-          <label class="primary filebtn">${I.doc} PDF auswählen<input type="file" accept="application/pdf,.pdf" id="n-pdf" hidden></label>
-          <span class="hint" style="padding:0">Die App liest Name, Zutaten und Schritte aus dem PDF. Das PDF selbst wird beim Rezept abgelegt.</span></div>
-          <div class="field"><label class="secondary filebtn">${I.doc} PDF nur ablegen, ohne Auslesen<input type="file" accept="application/pdf,.pdf" id="n-pdfraw" hidden></label>
-          <span class="hint" style="padding:0">Für Kursunterlagen, Tabellen oder lange Dokumente: wird als Notiz mit dem PDF angelegt.</span></div></div></section>
-      <section class="group"><div class="grouphead"><span class="grouptitle">Text von einer Webseite</span></div>
+      <div class="card">
+        <div class="field"><label for="n-name">Name</label><input id="n-name" placeholder="z. B. Apfelkuchen" autocomplete="off"></div>
+        <div class="field"><label for="n-cat">Kategorie</label><select id="n-cat">${opts}</select></div>
+      </div>
+      <section class="group newsrc" data-src="${newSrc}"><div class="grouphead"><span class="grouptitle">Woher kommt das Rezept?</span></div>
         <div class="card">
-          <div class="field"><textarea id="n-text" rows="7" placeholder="Auf der Webseite das Rezept markieren, kopieren und hier einfügen"></textarea></div>
-          <div class="field"><label for="n-link">Link zur Seite (wenn vorhanden)</label><input id="n-link" type="url" placeholder="https://…" autocapitalize="off" autocomplete="off"></div>
-          <div class="field"><button class="primary" data-act="importText">Rezept erkennen</button></div>
+          <div class="field"><div class="srcpick">${NEW_SRC.map(([k, t]) => `<button class="${k === newSrc ? 'on' : ''}" data-act="newSrc" data-src="${k}">${t}</button>`).join('')}</div></div>
+          <div class="field src-selbst"><span class="hint" style="padding:0">Nach „Anlegen“ trägst du Zutaten und Schritte selbst ein.</span></div>
+          <div class="field src-cookidoo"><label for="n-cook">Cookidoo-Link</label><input id="n-cook" type="url" placeholder="https://cookidoo.de/recipes/…" autocapitalize="off" autocomplete="off">
+            <span class="hint" style="padding:0">In Cookidoo beim Rezept auf Teilen › Link kopieren, dann hier einfügen.</span></div>
+          <div class="field src-pdf"><label class="secondary filebtn">${I.doc} <span id="n-filename">PDF auswählen</span><input type="file" accept="application/pdf,.pdf" id="n-file" hidden></label>
+            <label class="chk"><input type="checkbox" id="n-raw"> Nur ablegen, nicht auslesen (z. B. Kursunterlagen)</label></div>
+          <div class="field src-web"><textarea id="n-text" rows="6" placeholder="Auf der Webseite das Rezept markieren, kopieren und hier einfügen"></textarea></div>
+          <div class="field src-web"><label for="n-link">Link zur Seite (wenn vorhanden)</label><input id="n-link" type="url" placeholder="https://…" autocapitalize="off" autocomplete="off"></div>
         </div></section>
-      <section class="group"><div class="card"><div class="field"><button class="secondary" data-act="newEmpty">Leer anfangen und selbst eintippen</button></div>
-        <div class="field"><button class="secondary" data-act="newNote">Notiz oder Liste anlegen (ohne Rezept)</button></div></div></section>`}
+      <button class="primary bigbtn" data-act="newCreate">Anlegen</button>
+      <div class="runlinks"><button class="later" data-act="newNote">Stattdessen Notiz oder Liste anlegen</button></div>`}
     </main>
   </div>`;
 }
@@ -1402,7 +1406,7 @@ async function fillRecipe(id, { text, file, usePdf }) {
   fillAsk = null; importHint = id; render(); toast('Zutaten und Schritte übernommen – bitte kurz prüfen');
   window.scrollTo(0, 0);
 }
-async function importRecipe({ text, file, link, catId }) {
+async function importRecipe({ text, file, link, catId, name }) {
   const id = uid();
   let parsed, cover = null, pdfLinks = [];
   if (file) {
@@ -1414,6 +1418,7 @@ async function importRecipe({ text, file, link, catId }) {
   const links = [...(link ? [link.trim()] : []), ...parsed.links, ...pdfLinks].filter((x, i, a) => x && a.indexOf(x) === i);
   const empty = !parsed.ingredients.length && !parsed.steps.length;
   const notes = [parsed.notes, ...links.slice(1).map(l => 'Link: ' + l), empty ? 'Noch ergänzen: Die App konnte keine Zutaten und Schritte erkennen' + (file ? ' (siehe Original-PDF).' : '.') : ''].filter(Boolean).join('\n');
+  if (name) parsed.name = name;
   commit({ t: 'setRecipe', id, patch: { name: parsed.name || 'Neues Rezept', cat: catId || '', serves: parsed.serves || null, ingredients: parsed.ingredients, steps: parsed.steps, notes, source: links[0] || '' } }, true);
   importHint = id; importBusy = '';
   location.hash = '#/rezept/' + encodeURIComponent(id) + '/bearbeiten';
@@ -1426,11 +1431,33 @@ async function importRecipe({ text, file, link, catId }) {
   }
 }
 
-function newRecipe(catId) {
+async function newCreate() {
+  const name = (($('#n-name') || {}).value || '').trim(), catId = ($('#n-cat') || {}).value || '';
+  if (newSrc === 'selbst') { if (!name) { toast('Bitte zuerst einen Namen eintragen'); $('#n-name').focus(); return; } newRecipe(catId, name); return; }
+  if (newSrc === 'cookidoo') {
+    const link = (($('#n-cook') || {}).value || '').trim();
+    if (!/^https?:\/\/\S+$/i.test(link)) { toast('Bitte den Cookidoo-Link einfügen'); $('#n-cook').focus(); return; }
+    if (!name) { toast('Bitte zuerst einen Namen eintragen'); $('#n-name').focus(); return; }
+    const id = uid(); commit({ t: 'setRecipe', id, patch: { name, cat: catId, serves: null, ingredients: [], steps: [], source: link } }, true);
+    location.hash = '#/rezept/' + encodeURIComponent(id); return;
+  }
+  if (newSrc === 'pdf') {
+    const f = ($('#n-file') || {}).files && $('#n-file').files[0];
+    if (!f) { toast('Bitte zuerst ein PDF auswählen'); return; }
+    if ($('#n-raw') && $('#n-raw').checked) { const nid = uid();
+      commit({ t: 'setRecipe', id: nid, patch: { kind: 'notiz', name: name || clean1(f.name.replace(/\.pdf$/i, '')) || 'Dokument', cat: catId, ingredients: [], steps: [] } }, true);
+      location.hash = '#/rezept/' + encodeURIComponent(nid); await attachPdf(nid, f); return; }
+    importRecipe({ file: f, catId, name }); return;
+  }
+  const text = ($('#n-text') || {}).value || '', link = ($('#n-link') || {}).value || '';
+  if (!text.trim()) { toast('Bitte zuerst den Rezepttext einfügen'); return; }
+  importRecipe({ text, link, catId, name });
+}
+function newRecipe(catId, name = '') {
   const id = uid();
-  commit({ t: 'setRecipe', id, patch: { name: '', cat: catId || '', serves: 4, ingredients: [], steps: [] } }, true);
+  commit({ t: 'setRecipe', id, patch: { name, cat: catId || '', serves: 4, ingredients: [], steps: [] } }, true);
   location.hash = '#/rezept/' + id + '/bearbeiten';
-  setTimeout(() => { const n = $('#f-name'); if (n) n.focus(); }, 80);
+  if (!name) setTimeout(() => { const n = $('#f-name'); if (n) n.focus(); }, 80);
 }
 function cookMove(id, to) { const run = runOf(id); const from = run.cur[run.tab] || 0; if (to !== from) cardSlide = to > from ? 'from-right' : 'from-left'; run.cur[run.tab] = to; run.review = false; saveRuns(); render(); }
 document.addEventListener('click', e => {
@@ -1448,6 +1475,8 @@ document.addEventListener('click', e => {
     case 'photoBig': if (e.target.closest('.pill')) break; bigPhoto = id; render(); break;
     case 'photoClose': bigPhoto = null; render(); break;
     case 'newEmpty': newRecipe(($('#n-cat') || {}).value || ''); break;
+    case 'newSrc': { newSrc = el.dataset.src; const box = $('.newsrc'); if (box) box.dataset.src = newSrc; document.querySelectorAll('[data-act="newSrc"]').forEach(b => b.classList.toggle('on', b === el)); break; }
+    case 'newCreate': newCreate(); break;
     case 'importText': {
       const text = ($('#n-text') || {}).value || '', link = ($('#n-link') || {}).value || '';
       if (!text.trim() && !link.trim()) { toast('Bitte zuerst den Rezepttext einfügen'); break; }
@@ -1577,6 +1606,7 @@ document.addEventListener('change', async e => {
     setTimeout(() => { const n = $('[data-act="catAdd"]'); if (n) n.focus(); }, 30);
     return;
   }
+  if (t.id === 'n-file' && t.files && t.files[0]) { const l = $('#n-filename'); if (l) l.textContent = t.files[0].name; return; }
   if (t.id === 'n-pdf' && t.files && t.files[0]) { importRecipe({ file: t.files[0], catId: ($('#n-cat') || {}).value || '' }); return; }
   if (t.id === 'importfile' && t.files && t.files[0]) {
     try {

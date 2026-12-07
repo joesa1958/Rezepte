@@ -717,3 +717,11 @@ textarea.tnotesview:focus { background: var(--bg); border-radius: 8px; box-shado
 .linkkarte b { font-size: 17px; }
 .linkkarte small { font-size: 13px; opacity: .8; }
 .linkkarte .chev { opacity: .8; }
+
+.srcpick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.srcpick button { padding: 10px 8px; border-radius: 10px; border: 1px solid var(--line2); background: #fff; font: inherit; font-size: 15px; font-weight: 600; color: var(--ink2, #555); }
+.srcpick button.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.newsrc .src-selbst, .newsrc .src-cookidoo, .newsrc .src-pdf, .newsrc .src-web { display: none; }
+.newsrc[data-src="selbst"] .src-selbst, .newsrc[data-src="cookidoo"] .src-cookidoo, .newsrc[data-src="pdf"] .src-pdf, .newsrc[data-src="web"] .src-web { display: flex; }
+.chk { display: flex; align-items: center; gap: 8px; font-size: 15px; margin-top: 8px; }
+.bigbtn { width: 100%; margin: 6px 0 4px; }
