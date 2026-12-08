@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 63;
+const APP_VERSION = 64;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -353,17 +353,55 @@ async function shrinkImage(file, max = 1400) {
     return await new Promise(res => c.toBlob(res, 'image/jpeg', 0.82));
   } finally { URL.revokeObjectURL(url); }
 }
-async function setPhoto(id, file0) {
+/* Bild verkleinern und in die Dropbox legen → Pfad (oder '' bei Fehler, mit Meldung) */
+async function uploadImage(id, file0, prefix = 'foto', max = 1400) {
   toast('Foto wird geladen …');
   let file; try { file = new Blob([await file0.arrayBuffer()], { type: file0.type || 'image/jpeg' }); }
-  catch (e) { toast('Foto konnte nicht gelesen werden – bitte noch einmal versuchen'); return; }
-  let blob; try { blob = await shrinkImage(file); } catch (e) { toast('Dieses Bildformat kann die App nicht lesen'); return; }
-  if (!blob) { toast('Foto konnte nicht verkleinert werden'); return; }
+  catch (e) { toast('Foto konnte nicht gelesen werden – bitte noch einmal versuchen'); return ''; }
+  let blob; try { blob = await shrinkImage(file, max); } catch (e) { toast('Dieses Bildformat kann die App nicht lesen'); return ''; }
+  if (!blob) { toast('Foto konnte nicht verkleinert werden'); return ''; }
   toast('Foto wird hochgeladen …');
   try {
-    const meta = await dbxPutFile(`${PHOTO_DIR}/${id}/foto-${Date.now().toString(36)}.jpg`, blob);
+    const meta = await dbxPutFile(`${PHOTO_DIR}/${id}/${prefix}-${Date.now().toString(36)}.jpg`, blob);
     const path = meta.path_display || meta.path_lower;
     photoMem.set(path, { url: URL.createObjectURL(blob), exp: Date.now() + 3.5 * 3600e3 });
+    return path;
+  } catch (e) { toast(e.message || 'Foto konnte nicht gespeichert werden'); return ''; }
+}
+async function clipImage() { // Bild aus der Zwischenablage oder null
+  if (!navigator.clipboard || !navigator.clipboard.read) { toast('Einfügen geht in diesem Browser nicht – bitte „Foto“ nutzen'); return null; }
+  try { for (const item of await navigator.clipboard.read()) { const type = item.types.find(t => t.startsWith('image/')); if (type) { const blob = await item.getType(type); return new File([blob], 'foto.' + (type.split('/')[1] || 'png').replace('jpeg', 'jpg'), { type }); } }
+    toast('In der Zwischenablage ist kein Bild – erst ein Bild kopieren'); } catch (e) { toast('Kein Bild eingefügt'); }
+  return null;
+}
+/* Zutaten aus dem Internet: recipe.shop = [{ name, url, photo }] – eigener Abschnitt mit Foto und Link */
+async function setShopPhoto(id, i, file) {
+  const path = await uploadImage(id, file, 'zutat', 600); if (!path) return;
+  const list = clone(view.recipes[id].shop || []); if (!list[i]) return; list[i].photo = path;
+  commit({ t: 'setRecipe', id, patch: { shop: list } }); toast('Foto gespeichert');
+}
+function shopHtml(r) {
+  const list = (r.shop || []).filter(x => x.name || x.url); if (!list.length) return '';
+  return `<section class="group"><div class="grouphead"><span class="grouptitle">Zutaten aus dem Internet</span></div><div class="card">${list.map(x => {
+    const src = photoSrc(x.photo), inner = `${x.photo ? `<span class="thumb shopthumb" style="${src ? `background-image:url('${esc(src)}')` : ''}"></span>` : I.link}<span class="listtext"><span class="listname">${esc(x.name || linkShort(x.url))}</span>${x.url ? `<span class="liststat">${esc(linkShort(x.url))}</span>` : ''}</span>`;
+    return x.url ? `<a class="row shoprow" href="${esc(linkHref(x.url))}" target="_blank" rel="noopener">${inner}<span class="chev">${I.chev}</span></a>` : `<div class="row shoprow">${inner}</div>`; }).join('')}</div></section>`;
+}
+function shopEdit(r) {
+  const list = r.shop || [];
+  return `<section class="group"><div class="grouphead"><span class="grouptitle">Zutaten aus dem Internet</span></div>
+    ${list.map((x, i) => { const src = photoSrc(x.photo); return `<div class="card shopedit">
+      <div class="field"><label>Zutat</label><input data-shop="${i}.name" value="${esc(x.name || '')}" placeholder="z. B. Tonkabohnen"></div>
+      <div class="field"><label>Link</label><input data-shop="${i}.url" type="url" value="${esc(x.url || '')}" placeholder="https://…" autocapitalize="off" autocomplete="off"></div>
+      <div class="field"><label>Foto</label><div class="photorow">${x.photo ? `<span class="thumb big" style="${src ? `background-image:url('${esc(src)}')` : ''}"></span>` : ''}
+        <label class="secondary filebtn">${I.camera} Foto<input type="file" accept="image/*" data-act="shopPhoto" data-i="${i}" hidden></label>
+        <button class="secondary" data-act="shopPaste" data-i="${i}">Kopiertes Bild einfügen</button></div></div>
+      <div class="field"><button class="textbtn danger" data-act="shopDel" data-i="${i}">Diese Zutat entfernen</button></div></div>`; }).join('')}
+    <button class="secondary" data-act="shopAdd">${I.plus} Zutat aus dem Internet hinzufügen</button>
+    <div class="hint">Für besondere Zutaten, die du online kaufst: mit Link zum Shop und Foto.</div></section>`;
+}
+async function setPhoto(id, file0) {
+  const path = await uploadImage(id, file0); if (!path) return;
+  try {
     const old = (view.recipes[id] || {}).photo;
     commit({ t: 'setRecipe', id, patch: { photo: path } });
     if (old && old !== path) dbxApi('files/delete_v2', { path: old }).catch(() => {});
@@ -1038,6 +1076,7 @@ function vRecipe(id) {
         : `<a class="primary" href="#/rezept/${encodeURIComponent(id)}/kochen" data-act="cookStart">${I.pot} ${w.jetzt}</a>`)(laufend(r), wortKochen(r)) : ''}
       ${r.ingredients.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">Zutaten</span></div>
         <ul class="card inglist">${r.ingredients.map(t => ingHtml(t, k)).join('')}</ul></section>` : ''}
+      ${!note ? shopHtml(r) : ''}
       ${steps.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">Zubereitung</span></div>
         ${preheatHtml(steps, phWhen(preheat(steps)))}<ol class="card steplist">${((gl, si) => steps.map((s, i) => { const g = gl[i]; return `<li class="${g ? 'garstep' : ''}"><span class="stepn">${i + 1}</span><span class="stepbody">${stepMarks(g, s)}${stepIngHtml(si[i], k)}<span class="steptext">${linkify(s)}</span></span></li>`; }).join(''))(garList(steps), stepIngs(r))}</ol></section>` : ''}
       ${!note ? naehrHtml(r) : ''}
@@ -1104,6 +1143,7 @@ function vEdit(id) {
       <section class="group"><div class="grouphead"><span class="grouptitle">Notizen und Quelle</span></div>
         <div class="card"><div class="field"><label for="f-notes">Notizen</label><textarea id="f-notes" data-f="notes" rows="3" placeholder="Tipps, Varianten, was beim letzten Mal anders war">${esc(r.notes || '')}</textarea></div>
         <div class="field"><label for="f-source">Quelle (Link oder Buch)</label><input id="f-source" data-f="source" value="${esc(r.source || '')}" placeholder="https://… oder „Kochbuch S. 42“" autocapitalize="off"></div></div></section>
+      ${!isNote(r) ? shopEdit(r) : ''}
       ${zeitenEdit(r)}
       ${naehrEdit(r)}
       <section class="group"><div class="grouphead"><span class="grouptitle">${wortKochen(r).zuletzt}</span></div>
@@ -1525,6 +1565,9 @@ document.addEventListener('click', e => {
     case 'ingDel': { const list = ingCollect(); list.splice(+el.dataset.i, 1); commit({ t: 'setRecipe', id, patch: { ingredients: list.filter(Boolean) } }); break; }
     case 'photoPaste': pastePhoto(id); break;
     case 'pdfDel': { const old = view.recipes[id].pdf; commit({ t: 'setRecipe', id, patch: { pdf: '' } }); if (old) dbxApi('files/delete_v2', { path: old }).catch(() => {}); break; }
+    case 'shopAdd': commit({ t: 'setRecipe', id, patch: { shop: [...clone(view.recipes[id].shop || []), { name: '', url: '', photo: '' }] } }); setTimeout(() => { const n = document.querySelectorAll('[data-shop$=".name"]'); if (n.length) n[n.length - 1].focus(); }, 60); break;
+    case 'shopDel': { const list = clone(view.recipes[id].shop || []); list.splice(+el.dataset.i, 1); commit({ t: 'setRecipe', id, patch: { shop: list.length ? list : null } }); break; }
+    case 'shopPaste': { const i = +el.dataset.i; clipImage().then(f => f && setShopPhoto(id, i, f)); break; }
     case 'photoDel': { const old = view.recipes[id].photo; commit({ t: 'setRecipe', id, patch: { photo: '' } }); if (old) dbxApi('files/delete_v2', { path: old }).catch(() => {}); break; }
     case 'catColor': { const c = cat(el.dataset.c), i = FARB_NAMEN.indexOf(c.color); commit({ t: 'setCat', id: c.id, patch: { color: FARB_NAMEN[(i + 1) % FARB_NAMEN.length] } }); break; }
     case 'catPick': catPick = catPick === el.dataset.c ? null : el.dataset.c; render(); break;
@@ -1612,6 +1655,11 @@ document.addEventListener('change', async e => {
   // Leeres Feld („Zurücksetzen“) löscht nichts – dafür gibt es „Datum löschen“.
   if (t.matches('[data-act="cookedDate"]') && r.v === 'edit') { if (t.value) commit({ t: 'setCooked', id: r.id, date: new Date(t.value + 'T12:00').toISOString() }, true); return; }
   if (t.matches('[data-act="photo"]') && t.files && t.files[0]) { await setPhoto(r.id, t.files[0]); return; }
+  if (t.matches('[data-act="shopPhoto"]') && t.files && t.files[0]) { await setShopPhoto(r.id, +t.dataset.i, t.files[0]); return; }
+  if (t.matches('[data-shop]') && r.v === 'edit') {
+    const [i, k] = t.dataset.shop.split('.'), list = clone(view.recipes[r.id].shop || []); if (!list[+i]) return;
+    let v = t.value.trim(); if (k === 'url' && /https?:\/\//i.test(v)) { const tt = teilText(v); v = tt.link; t.value = v; if (!list[+i].name && tt.name) list[+i].name = tt.name; }
+    if (list[+i][k] === v) return; list[+i][k] = v; commit({ t: 'setRecipe', id: r.id, patch: { shop: list } }, true); return; }
   if (t.matches('.ing-q,.ing-u,.ing-n,.ing-h') && r.v === 'edit') { const list = ingCollect().filter(Boolean); if (JSON.stringify(list) !== JSON.stringify(view.recipes[r.id].ingredients)) commit({ t: 'setRecipe', id: r.id, patch: { ingredients: list } }, true); return; }
   if (t.matches('[data-act="fillFile"]') && t.files && t.files[0]) { await fillRecipe(r.id, { file: t.files[0] }); return; }
   if (t.matches('[data-act="pdfAttach"]') && t.files && t.files[0]) { await attachPdf(r.id, t.files[0]); return; }
