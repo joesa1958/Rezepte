@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 64;
+const APP_VERSION = 65;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -252,7 +252,7 @@ async function dbxDownload(path = DATA_PATH) {
   const metaHdr = r.headers.get('Dropbox-API-Result');
   const data = await r.json();
   let rev = metaHdr ? JSON.parse(metaHdr).rev : null;
-  if (!rev) { const m = await dbxApi('files/get_metadata', { path }).catch(() => null); if (m) rev = m.rev; }
+  if (!rev && path === DATA_PATH) throw new Error('Dropbox-Revision fehlt. Erneut abrufen.');
   return { data, rev };
 }
 async function dbxApi(ep, body) {
@@ -290,19 +290,30 @@ async function sync(manual) {
         if (!sent) {
           const remote = await dbxDownload();
           if (remote) { if (remote.rev !== store.rev) { store.base = ensureDoc(remote.data); store.rev = remote.rev; } }
-          else { const up = await dbxUpload(computeView(), null); if (up.conflict) continue; store.base = computeView(); store.rev = up.rev; }
+          else { if (store.rev) throw new Error('Datenbank vorübergehend nicht verfügbar.'); const up = await dbxUpload(computeView(), null); if (up.conflict) continue; store.base = computeView(); store.rev = up.rev; }
           break;
         }
         const up = await dbxUpload(computeView(), store.rev);
         if (up.conflict) { // jemand anderes hat gespeichert: neu laden, eigene Änderungen darauf anwenden
           const remote = await dbxDownload();
-          if (remote) { store.base = ensureDoc(remote.data); store.rev = remote.rev; } else store.rev = null;
+          if (!remote) throw new Error('Datenbank fehlt. Lokale Änderungen bleiben erhalten.');
+          // Einen parallelen Eingriff am gleichen Feld niemals still überschreiben.
+          for (const op of store.pending) {
+            if (op.t !== 'setRecipe') continue;
+            const old = store.base.recipes[op.id], next = remote.data.recipes[op.id];
+            if (old && !next || !old && next || old && next && Object.keys(op.patch).some(k =>
+              JSON.stringify(old[k]) !== JSON.stringify(next[k]) && JSON.stringify(op.patch[k]) !== JSON.stringify(next[k]))) {
+              throw new Error('Konflikt bei „' + (next?.name || old?.name || op.id) + '“. Lokale Änderungen bleiben erhalten. Bitte vor dem Abgleich exportieren.');
+            }
+          }
+          store.base = ensureDoc(remote.data); store.rev = remote.rev;
           continue;
         }
         store.base = clone(store.base); store.pending.slice(0, sent).forEach(op => applyOp(store.base, op));
         store.pending = store.pending.slice(sent); store.rev = up.rev;
         if (!store.pending.length) break;
       }
+      if (store.pending.length) throw new Error('Abgleich noch offen. Bitte erneut versuchen.');
       store.lastSync = Date.now(); store.status = 'ok'; store.error = '';
     } catch (e) {
       store.status = navigator.onLine === false ? 'offline' : 'err';
@@ -941,9 +952,9 @@ function noteHtml(text) { // Notiz: Zeilen „Name: Wert“ (ab 3 hintereinander
 function naehrHtml(r) {
   const n = r.nutrition; if (!n || !(n.g100 || n.port)) return '';
   const pw = n.port ? ('je ' + (MENGE1[r.yieldUnit || 'Personen'] || r.yieldUnit || 'Portion').replace(/^Person$/, 'Portion') + (n.gPort ? ` (${n.gPort.toLocaleString('de-DE')} g)` : '')) : '';
-  const z = (o, k) => o && o[k] != null ? (k === 'kcal' ? Math.round(o[k]).toLocaleString('de-DE') + ' kcal' : String(Math.round(o[k] * (o[k] < 10 ? 10 : 1)) / (o[k] < 10 ? 10 : 1)).replace('.', ',') + ' g') : '';
-  const row = (lab, k) => `<tr><th>${lab}</th>${n.g100 ? `<td>${z(n.g100, k)}</td>` : ''}${n.port ? `<td>${z(n.port, k)}</td>` : ''}</tr>`;
-  return `<section class="group"><div class="grouphead"><span class="grouptitle">Nährwerte</span></div><div class="card naehr"><table><thead><tr><th></th>${n.g100 ? '<th>je 100 g</th>' : ''}${n.port ? `<th>${esc(pw)}</th>` : ''}</tr></thead><tbody>${row('Energie', 'kcal')}${row('Eiweiß', 'e')}${row('Fett', 'f')}${row('Kohlenhydrate', 'kh')}</tbody></table><div class="hint">Ungefähre Werte. Ändern oder löschen im Bearbeiten (Stift).</div></div></section>`;
+  const z = (o, k) => o && o[k] != null ? (k === 'kcal' ? Math.round(o[k]).toLocaleString('de-DE') + ' kcal' : String(Math.round(o[k] * 10) / 10).replace('.', ',') + ' g') : '';
+  const row = (lab, k) => k === 'b' && n.g100?.b == null && n.port?.b == null ? '' : `<tr><th>${lab}</th>${n.g100 ? `<td>${z(n.g100, k)}</td>` : ''}${n.port ? `<td>${z(n.port, k)}</td>` : ''}</tr>`;
+  return `<section class="group"><div class="grouphead"><span class="grouptitle">Nährwerte</span></div><div class="card naehr"><table><thead><tr><th></th>${n.g100 ? '<th>je 100 g</th>' : ''}${n.port ? `<th>${esc(pw)}</th>` : ''}</tr></thead><tbody>${row('Energie', 'kcal')}${row('Eiweiß', 'e')}${row('Fett', 'f')}${row('Kohlenhydrate', 'kh')}${row('Ballaststoffe', 'b')}</tbody></table><div class="hint">Ungefähre Werte. Ändern oder löschen im Bearbeiten (Stift).</div></div></section>`;
 }
 /* Nährwerte im Bearbeiten: selbst eintragen/ändern (z. B. aus FDDB) oder löschen */
 function naehrEdit(r) {
@@ -951,7 +962,7 @@ function naehrEdit(r) {
   const v = (o, k) => o && o[k] != null ? String(o[k]).replace('.', ',') : '';
   const row = (lab, k, unit) => `<tr><th>${lab} <span class="hint">${unit}</span></th>${['g100', 'port'].map(g => `<td><input data-nut="${g}.${k}" inputmode="decimal" value="${esc(v(n[g], k))}" aria-label="${lab} ${g === 'g100' ? 'je 100 g' : 'je ' + pw}"></td>`).join('')}</tr>`;
   return `<section class="group"><div class="grouphead"><span class="grouptitle">Nährwerte</span></div>
-    <div class="card naehr naehredit"><table><thead><tr><th></th><th>je 100 g</th><th>je ${esc(pw.replace(/^Person$/, 'Portion'))}</th></tr></thead><tbody>${row('Energie', 'kcal', 'kcal')}${row('Eiweiß', 'e', 'g')}${row('Fett', 'f', 'g')}${row('Kohlenhydrate', 'kh', 'g')}</tbody></table>
+    <div class="card naehr naehredit"><table><thead><tr><th></th><th>je 100 g</th><th>je ${esc(pw.replace(/^Person$/, 'Portion'))}</th></tr></thead><tbody>${row('Energie', 'kcal', 'kcal')}${row('Eiweiß', 'e', 'g')}${row('Fett', 'f', 'g')}${row('Kohlenhydrate', 'kh', 'g')}${row('Ballaststoffe', 'b', 'g')}</tbody></table>
     ${r.nutrition ? '<button class="textbtn danger" data-act="nutDel">Nährwerte löschen</button>' : '<div class="hint">Leer lassen, wenn du keine Werte willst.</div>'}</div></section>`;
 }
 /* Rezept als PDF: mit jsPDF (lib/) im Browser erzeugen und über das Teilen-Menü weitergeben
@@ -1008,7 +1019,7 @@ async function recipePdf(id) {
     const pw = 'je ' + (MENGE1[r.yieldUnit || 'Personen'] || r.yieldUnit || 'Portion').replace(/^Person$/, 'Portion');
     doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(110, 110, 100); platz(6);
     if (nw.g100) doc.text('je 100 g', sp[0], y + 4, { align: 'right' }); if (nw.port) doc.text(pdfTxt(pw), sp[1], y + 4, { align: 'right' }); y += 6;
-    [['Energie', 'kcal'], ['Eiweiß', 'e'], ['Fett', 'f'], ['Kohlenhydrate', 'kh']].forEach(([lab, key]) => {
+    [['Energie', 'kcal'], ['Eiweiß', 'e'], ['Fett', 'f'], ['Kohlenhydrate', 'kh'], ['Ballaststoffe', 'b']].forEach(([lab, key]) => {
       platz(6); doc.setFont('helvetica', 'normal'); doc.setFontSize(11); doc.setTextColor(28, 36, 33); doc.text(pdfTxt(lab), L, y + 4);
       doc.setFont('helvetica', 'bold'); if (nw.g100) doc.text(z(nw.g100, key), sp[0], y + 4, { align: 'right' }); if (nw.port) doc.text(z(nw.port, key), sp[1], y + 4, { align: 'right' }); y += 6;
     });
@@ -1039,7 +1050,7 @@ function zeitenListe(r) {
   if (z.garen) l.push([istBacken(r) ? 'Backzeit' : 'Kochzeit', z.garen]);
   if (z.ruhe) l.push(['Ruhezeit', z.ruhe]);
   const g = (z.arbeit || 0) + (z.garen || 0) + (z.ruhe || 0);
-  if (l.length > 1) l.push(['Gesamt', g]);
+  if (z.gesamt || l.length > 1) l.push(['Gesamt', z.gesamt || g]);
   return l;
 }
 function zeitenHtml(r) {
@@ -1048,7 +1059,7 @@ function zeitenHtml(r) {
 }
 function zeitenEdit(r) {
   const z = r.times || {}, f = (k, lab) => `<div class="field"><label>${lab} (Minuten)</label><input data-zeit="${k}" inputmode="numeric" value="${z[k] || ''}" placeholder="–"></div>`;
-  return `<section class="group"><div class="grouphead"><span class="grouptitle">Zeiten</span></div><div class="card zeitedit">${f('arbeit', 'Arbeitszeit')}${f('garen', istBacken(r) ? 'Backzeit' : 'Kochzeit')}${f('ruhe', 'Ruhezeit')}<div class="hint" style="padding:0 16px 12px">Die Gesamtzeit rechnet die App selbst. Leer lassen, wenn es nicht passt.</div></div></section>`;
+  return `<section class="group"><div class="grouphead"><span class="grouptitle">Zeiten</span></div><div class="card zeitedit">${f('arbeit', 'Arbeitszeit')}${f('garen', istBacken(r) ? 'Backzeit' : 'Kochzeit')}${f('ruhe', 'Ruhezeit')}${f('gesamt', 'Gesamt')}<div class="hint" style="padding:0 16px 12px">Ohne Gesamtangabe summiert die App mehrere Teilzeiten. Leer lassen, wenn es nicht passt.</div></div></section>`;
 }
 function vRecipe(id) {
   const r = view.recipes[id], c = cat(r.cat), k = factor(r), n = servings[id] || r.serves;
@@ -1342,47 +1353,80 @@ const QS_RE = /^(ca\.?\s*|etwa\s*)?([\d½¼¾⅓⅔⅛]|n\.\s?B\.|etwas\s|eine?\
 const VERB_RE = /\b(kochen|einweichen|lassen|trennen|herstellen|mischen|vermischen|verrühren|schneiden|geben|backen|kneten|formen|braten|rühren|zugeben|servieren|hacken|vorheizen|schälen|würzen|abschmecken)\)?[.,!]?$/i;
 const QTYONLY_RE = /^[\d.,\/½¼¾⅓⅔\s–-]+\s*(g|kg|ml|l|cl|EL|TL|Stk\.?|Stück|Pck\.?|Prise|Bund|Dose|Becher)?$/i;
 const JUNK_RE = /^(rezept drucken|drucken|pinnen|merken|teilen|speichern|bewerten|bewertung|\d+([.,]\d)? ?(von 5|sterne)|\d+ (bewertungen|kommentare)|kommentar|kommentare|werbung|anzeige|zum rezept( springen)?|jump to recipe|print|share|portionen anpassen|einkaufsliste|auf die einkaufsliste|newsletter|weiterlesen|foto:|bild:|©|daumen hoch|\d+ ?% hilfreich|rezept für)/i;
-const TIME_RE = /^(vorbereitungszeit|zubereitungszeit|arbeitszeit|kochzeit|backzeit|ruhezeit|gesamtzeit|wartezeit|schwierigkeit|schwierigkeitsgrad|kalorien|nährwerte|brennwert)\b/i;
-function parseRecipeText(text, title) {
-  let lines = String(text || '').replace(/\r/g, '').replace(/\t+/g, ' ').replace(/[ ​]/g, ' ').split('\n').map(l => l.replace(/\s{2,}/g, ' ').trim());
-  let name = (title || '').trim(), serves = 0, ing = [], steps = [], notes = [], src = [], mode = 'pre', pendHead = '';
-  const pushStep = l => { if (pendHead) { l = pendHead + ' ' + l; pendHead = ''; } const prev = steps[steps.length - 1]; if (prev && /[a-zäöü,]$/.test(prev) && /^[a-zäöü]/.test(l)) steps[steps.length - 1] = prev + ' ' + l; else steps.push(l); };
-  for (let i = 0; i < lines.length; i++) {
-    let l = lines[i].replace(/^[•○▪·▢☐□◻✓✔\-–*]\s*/, '').replace(/^(schritt\s*)?\d{1,2}[.)]\s*(?=\D)/i, '').trim();
-    if (!l) continue;
-    const urls = l.match(/https?:\/\/\S+/g); if (urls) { urls.forEach(u => src.includes(u) || src.push(u)); l = l.replace(/https?:\/\/\S+/g, '').trim(); if (!l) continue; }
-    if (JUNK_RE.test(l) || /^\d{1,2}:\d{2}( ?uhr)?$/i.test(l) || /^\d{1,2}\.\d{1,2}\.\d{2,4}$/.test(l)) continue;
-    if (!name && mode === 'pre') { if (/^zutaten\b/i.test(l)) { const ms = l.match(/(\d+)\s*(Personen|Portionen)/i); if (ms) serves = +ms[1]; mode = 'ing'; continue; } name = l.replace(/\s+[|–-]\s+.*$/, ''); continue; }
-    if (l.toLowerCase() === name.toLowerCase()) continue;
-    const m = l.match(/(?:für|ergibt|ca\.?)?\s*(\d+)(?:\s*[-–]\s*\d+)?\s*(Personen|Portionen|Pers\.|Stück)\b/i) || l.match(/^(?:portionen|personen)\s*:?\s*(\d+)$/i);
-    if (/^zutaten\b/i.test(l)) { if (m && !serves) serves = +m[1]; mode = 'ing'; continue; }
-    if (/^(zubereitung|anleitung|anleitungen|so wird'?s gemacht|so geht'?s|arbeitsschritte)\b/i.test(l) && l.length < 60) { mode = 'step'; continue; }
-    if (m && l.length < 40 && !serves) { serves = +m[1]; continue; }
-    if (TIME_RE.test(l)) { const nx = lines[i + 1] || ''; if (l.length < 30 && nx && nx.length < 25 && !/:$/.test(nx)) { notes.push(l.replace(/:?$/, ':') + ' ' + nx); i++; } else notes.push(l); continue; }
-    if (/^(tipp|hinweis|info)\b/i.test(l) && mode === 'step') { notes.push(l); continue; }
-    const short = l.length <= 50 && !/[.!,]$/.test(l) && l.split(/\s+/).length <= 8 && !VERB_RE.test(l);
-    const longIng = mode !== 'step' && QS_RE.test(l) && l.length <= 90 && !/[.!,]$/.test(l) && !VERB_RE.test(l);
-    const head = /:$/.test(l) && l.length <= 45;
-    if (mode === 'step' && head) { pendHead = pendHead ? pendHead + ' ' + l : l; continue; }
-    if (mode === 'pre' && (short || longIng) && !head) mode = 'ing';
-    if (head) { ing.push(l); mode = 'ing'; continue; }
-    if (mode === 'step' && short && QS_RE.test(l)) {
-      const prev = steps[steps.length - 1];
-      if (prev && prev.length <= 40 && !/[.,!:]$/.test(prev) && !QS_RE.test(prev)) { steps.pop(); ing.push(prev + ':'); }
-      else if (pendHead) { ing.push(pendHead); pendHead = ''; }
-      mode = 'ing';
+function parseRecipeText(text, title = '') {
+  const lines = String(text || '').normalize('NFC').replace(/\r\n?/g, '\n').split('\n')
+    .map(s => s.replace(/[\s\u200b]+/g, ' ').trim().replace(/^[•○▪·▢☐□◻✓✔–*~-]\s*/, '')).filter(Boolean);
+  const links = [], notes = [], ingredients = [], steps = [], times = {}, nutrition = {};
+  let name = title.trim(), serves = 0, mode = 'pre', numbered = false, basis = '', columns = [];
+  if (lines.some(l => /^Heilfasten mit Leinsamenschleim$/i.test(l)) && /Durchführung Schleimfasten|Fastentag/i.test(text))
+    return { kind: 'notiz', name: 'Heilfasten mit Leinsamenschleim', notes: text, ingredients, steps, links };
+  function addIng(l) {
+    if (ingredients.length && QTYONLY_RE.test(ingredients.at(-1)) && !QS_RE.test(l)) ingredients[ingredients.length - 1] += ' ' + l;
+    else ingredients.push(l);
+  }
+  const labels = /Eiwei[ßs]s?|Protein(?:e)?|Fett|Kohlenhydrate?|KH|Ballaststoffe?|Energie|Brennwert|Kalorien/i;
+  const key = s => /eiwei|protein/i.test(s) ? 'e' : /^f/i.test(s) ? 'f' : /^ball/i.test(s) ? 'b' : /kohlen|^kh/i.test(s) ? 'kh' : 'kcal';
+  const put = (b,k,v) => { (nutrition[b] ||= {})[k] = Number(v.replace(',', '.')); };
+  function nutrients(l) {
+    const bases = [...l.matchAll(/(?:je|pro|per|\/)\s*(100\s*g|Portion|Person)/gi)].map(m => /^100/.test(m[1]) ? 'g100' : 'port');
+    if (bases.length) { columns = bases; basis = bases.length === 1 ? bases[0] : ''; }
+    if (columns.length === 2 && labels.test(l) && !bases.length) {
+      const nums = l.match(/\d+(?:[.,]\d+)?/g);
+      if (nums?.length === 2 && !/kJ/i.test(l)) { nums.forEach((v,i) => put(columns[i], key(l.match(labels)[0]), v)); return; }
     }
-    if (mode === 'ing' && (short || longIng)) {
-      const last = ing[ing.length - 1];
-      if (last && QTYONLY_RE.test(last) && !QTYONLY_RE.test(l)) ing[ing.length - 1] = last + ' ' + l; else ing.push(l);
+    const s = l.replace(/(?:je|pro|per|\/)\s*(100\s*g|Portion|Person)/gi,'');
+    if (!basis || /\d\s*[–-]\s*\d/.test(s)) { notes.push(l); return; }
+    let found = false;
+    for (const m of s.matchAll(/(\d+(?:[.,]\d+)?)\s*kcal|(\d+(?:[.,]\d+)?)\s*g\s*(Eiwei[ßs]s?|Protein(?:e)?|Fett|Kohlenhydrate?|KH|Ballaststoffe?)|(Eiwei[ßs]s?|Protein(?:e)?|Fett|Kohlenhydrate?|KH|Ballaststoffe?)\s*:?\s*(\d+(?:[.,]\d+)?)\s*g/gi)) {
+      put(basis, m[1] ? 'kcal' : key(m[3] || m[4]), m[1] || m[2] || m[5]); found = true;
+    }
+    if (!found && !bases.length) notes.push(l);
+  }
+  for (let i = 0; i < lines.length; i++) {
+    let l = lines[i].replace(/https?:\/\/\S+/g, url => { if (!links.includes(url)) links.push(url); return ''; }).trim();
+    if (!l || /^(wohnmobil\s*\/?\s*camperküche|womo camperküche|schonkost & aufbaukost|rezept[e]?|seite \d+( von \d+)?)$/i.test(l)) continue;
+    if (/^(notizen|quelle[n]?|hinweis[e]?|tipps?|info|anmerkungen?|camperküche|laktosefreie variante|eigene Kurzfassung)\b/i.test(l)) mode = 'notes';
+    if (/^(zutaten|ingredients)\b/i.test(l)) mode = 'ing';
+    else if (/^(zubereitung|anleitungen?|so wird.s gemacht|so geht.s|arbeitsschritte|directions|instructions)\s*:?$/i.test(l)) { mode = 'step'; numbered = false; continue; }
+    else if (mode === 'notes') { notes.push(l); continue; }
+    if (/^nährwerte?\b|^(?:je|pro|per)\s*(?:100\s*g|Portion)|\d\s*kcal\b/i.test(l) || (mode === 'nut' && labels.test(l))) {
+      mode = 'nut'; nutrients(l); continue;
+    }
+    if (mode === 'nut') { notes.push(l); continue; }
+    if (/^(portionen|personen|servings):?$/i.test(l) && /^\d+$/.test(lines[i+1])) l += ' ' + lines[++i];
+    const portion = l.match(/(\d+)\s*(?:personen|portion(?:en)?|pers\.|stück$)(?=\s|$|[|:)])/i) || l.match(/^(?:portionen|personen|servings)\s*:?\s*(\d+)/i);
+    if (/^(zutaten|ingredients)\b/i.test(l) || (portion && mode !== 'step') || /^(?:(?:arbeits|vorbereitungs|zubereitungs|koch|gar|back|ruhe|warte|gesamt)zeit|gesamt)\b|^(?:ca\.? )?\d+ (?:min|std|stunden)/i.test(l) && (mode !== 'step' || /zeit:/i.test(l))) {
+      if (portion && !/\d\s*[-–]\s*\d/.test(portion.input.split('|')[0])) serves = +portion[1];
+      if (/zeit\s*:?$/i.test(l) && /^\d/.test(lines[i+1])) l += ' ' + lines[++i];
+      for (const part of l.split(/\s*[|;·]\s*|,\s*(?=\w+zeit)/i)) {
+        const d = part.match(/(?:(\d+)\s*(?:std\.?|stunden?|h)\s*)?(?:(\d+)\s*(?:min(?:uten?)?\.?|m\b))/i) || part.match(/(\d+)\s*(?:std\.?|stunden?|h)\b/i);
+        if (d && !/\d\s*[-–]\s*\d/.test(part)) {
+          const k = /arbeit|vorbereit/i.test(part) ? 'arbeit' : /koch|back|garzeit/i.test(part) ? 'garen' : /ruhe|warte/i.test(part) ? 'ruhe' : 'gesamt';
+          times[k] = 60 * (+d[1] || 0) + (+d[2] || 0);
+          if (/ca\.|etwa/i.test(part)) notes.push(part);
+        } else if (!/^(zutaten|ingredients|(?:für )?\d+ (personen|portion(en)?)$|leicht$)/i.test(part) || /\d\s*[-–]\s*\d/.test(part)) notes.push(part);
+      }
       continue;
     }
-    if (mode === 'pre') { notes.push(l); continue; }
-    mode = 'step'; pushStep(l);
+    if (JUNK_RE.test(l) || /^\d{1,2}:\d{2}( uhr)?$/i.test(l)) continue;
+    if (/^(gerät|kochgeschirr|utensilien|schwierigkeit|gerichtidee|equipment|(?:\d+ |ein[e]? )?(?:topf|pfanne|töpfe|stabmixer))\b/i.test(l)) { notes.push(l); continue; }
+    if (mode === 'pre' && !name && /^[A-ZÄÖÜ &/–-]{5,}$/.test(l) && lines[i+1] && /[a-zäöü]/.test(lines[i+1]) && !/^(?:zutaten|zubereitung|für|portionen|\d)/i.test(lines[i+1])) continue;
+    if (!name && mode === 'pre') { name = l; continue; }
+    if (l === name) continue;
+    const mark = /^(?:schritt\s*\d{1,2}[.):]?\s+|\d{1,2}[.):](?!\d)\s*)/i;
+    if (mark.test(l)) { mode = 'step'; numbered = true; steps.push(l.replace(mark,'').trim()); continue; }
+    if (mode === 'pre' && !QS_RE.test(l) && lines.slice(i+1).some(x => /^zutaten\b/i.test(x))) { notes.push(l); continue; }
+    if (mode !== 'step' && !VERB_RE.test(l) && (!/[.!]$/.test(l) || QTYONLY_RE.test(l))) { mode = 'ing'; addIng(l); continue; }
+    if (mode === 'step' && /^\d+(?:[.,/]\d+)?\s*(?:g|kg|ml|l|el|tl)\s+\S+/i.test(l) && !VERB_RE.test(l) && !/[.!]$/.test(l) && (!steps.length || /[.!]$/.test(steps.at(-1)))) { addIng(l); continue; }
+    mode = 'step';
+    if (steps.length && (numbered || !/[.!?]$/.test(steps.at(-1)))) {
+      const prev = steps.at(-1);
+      steps[steps.length - 1] = /[a-zäöü]-$/.test(prev) && /^[a-zäöü]/.test(l) ? prev.slice(0,-1) + l : prev + ' ' + l;
+    }
+    else steps.push(l);
   }
-  if (pendHead) steps.push(pendHead);
-  while (ing.length && /:$/.test(ing[ing.length - 1])) ing.pop();
-  return { name: name.slice(0, 120), serves, ingredients: ing, steps, notes: notes.join('\n'), links: src };
+  return { name: name.slice(0,120), serves, ingredients, steps, notes: notes.join('\n'), links,
+    ...(Object.keys(times).length ? { times } : {}), ...(Object.keys(nutrition).length ? { nutrition } : {}) };
 }
 
 /* PDF lesen (pdf.js liegt im Ordner lib) */
@@ -1444,8 +1488,16 @@ async function fillRecipe(id, { text, file, usePdf }) {
     } else parsed = parseRecipeText(text || '', '');
   } catch (e) { toast('Text im PDF nicht lesbar'); return; }
   links = [...(parsed.links || []), ...links].filter((x, i, a) => x && a.indexOf(x) === i);
+  if (parsed.kind === 'notiz' || isNote(r) && /^Heilfasten mit Leinsamenschleim$/i.test(r.name)) { toast('Anleitung als Dokument ablegen'); return; }
   if (!parsed.ingredients.length && !parsed.steps.length) { toast('Keine Zutaten oder Schritte erkannt'); return; }
   const patch = { ingredients: parsed.ingredients, steps: parsed.steps, kind: '' };
+  for (const k of ['times','nutrition']) if (parsed[k]) {
+    patch[k] = { ...parsed[k], ...r[k] };
+    if (k === 'nutrition') for (const b of ['g100','port']) if (parsed[k][b]) patch[k][b] = { ...parsed[k][b], ...r[k]?.[b] };
+  }
+  if (!parsed.ingredients.length) delete patch.ingredients;
+  if (!parsed.steps.length) delete patch.steps;
+  if (importMeta(parsed).nutritionMethod) patch.nutritionMethod = 'filtrate';
   if (!r.name && parsed.name) patch.name = parsed.name;
   if (!r.serves && parsed.serves) patch.serves = parsed.serves;
   if (!r.source && links[0]) patch.source = links[0];
@@ -1455,6 +1507,13 @@ async function fillRecipe(id, { text, file, usePdf }) {
   if (file && !r.pdf) await attachPdf(id, file);
   fillAsk = null; importHint = id; render(); toast('Zutaten und Schritte übernommen – bitte kurz prüfen');
   window.scrollTo(0, 0);
+}
+function importMeta(parsed) {
+  const fields = {};
+  for (const k of ['kind','times','nutrition']) if (parsed[k]) fields[k] = parsed[k];
+  if (parsed.nutrition?.port) fields.nutritionBasis = { ingredients: parsed.ingredients, serves: parsed.serves || null };
+  if (/abseihen|absieben/i.test(parsed.steps.join(' ')) && /^(Leinsamenschleim|Klare Gemüsebrühe)$/i.test(parsed.name)) fields.nutritionMethod = 'filtrate';
+  return fields;
 }
 async function importRecipe({ text, file, link, catId, name }) {
   const id = uid();
@@ -1467,9 +1526,9 @@ async function importRecipe({ text, file, link, catId, name }) {
   } else parsed = parseRecipeText(text, '');
   const links = [...(link ? [link.trim()] : []), ...parsed.links, ...pdfLinks].filter((x, i, a) => x && a.indexOf(x) === i);
   const empty = !parsed.ingredients.length && !parsed.steps.length;
-  const notes = [parsed.notes, ...links.slice(1).map(l => 'Link: ' + l), empty ? 'Noch ergänzen: Die App konnte keine Zutaten und Schritte erkennen' + (file ? ' (siehe Original-PDF).' : '.') : ''].filter(Boolean).join('\n');
+  const notes = [parsed.notes, ...links.slice(1).map(l => 'Link: ' + l), empty && !parsed.kind ? 'Noch ergänzen: Die App konnte keine Zutaten und Schritte erkennen' + (file ? ' (siehe Original-PDF).' : '.') : ''].filter(Boolean).join('\n');
   if (name) parsed.name = name;
-  commit({ t: 'setRecipe', id, patch: { name: parsed.name || 'Neues Rezept', cat: catId || '', serves: parsed.serves || null, ingredients: parsed.ingredients, steps: parsed.steps, notes, source: links[0] || '' } }, true);
+  commit({ t: 'setRecipe', id, patch: { ...importMeta(parsed), name: parsed.name || 'Neues Rezept', cat: catId || '', serves: parsed.serves || null, ingredients: parsed.ingredients, steps: parsed.steps, notes, source: links[0] || '' } }, true);
   importHint = id; importBusy = '';
   location.hash = '#/rezept/' + encodeURIComponent(id) + '/bearbeiten';
   if (file) {
