@@ -508,8 +508,8 @@ textarea.tnotesview:focus { background: var(--bg); border-radius: 8px; box-shado
 .catbtn { border: 0; padding: 0; width: 38px; height: 38px; border-radius: 11px; cursor: pointer; }
 .catbtn.open { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px currentColor; }
 .catpicker { padding: 4px 14px 14px; border-bottom: 1px solid var(--line, var(--cardline)); }
-.pickgrid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
-.pickicon { aspect-ratio: 1; border: 0; border-radius: 11px; background: transparent; color: var(--ink); display: grid; place-items: center; padding: 0; cursor: pointer; }
+.pickgrid { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 5px; margin: 12px 0 8px; }
+.pickicon { min-height: 48px; border: 0; border-radius: 11px; background: transparent; color: var(--ink); display: grid; place-items: center; padding: 0; cursor: pointer; }
 .pickicon:active { background: var(--sel); }
 .pickicon.on { box-shadow: inset 0 0 0 2px currentColor; }
 .pickcolors { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
@@ -730,3 +730,20 @@ textarea.tnotesview:focus { background: var(--bg); border-radius: 8px; box-shado
 .shoprow { gap: 12px; }
 .thumb.shopthumb { width: 48px; height: 48px; flex: none; border-radius: 10px; background: #eee center/cover no-repeat; }
 .shopedit { margin-bottom: 10px; }
+
+/* Symbolauswahl */
+.catitem { scroll-margin-block: calc(132px + var(--safe-top)) calc(20px + var(--safe-bottom)); }
+.pickhead { display:flex; align-items:center; justify-content:space-between; font-size:15px; }
+.pickhead .textbtn { min-height:42px; font-size:15px; }
+.pickgroups { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; }
+.pickgroups button { background:var(--bg); color:var(--muted); font-size:14px; font-weight:600; padding:4px 1px; min-height:40px; border:0; border-radius:10px; }
+.pickgroups [aria-pressed=true] { background:var(--accent); color:white; }
+.pickcaption { font-size:14px; color:var(--muted); border-bottom:1px solid var(--line2); padding-bottom:12px; }
+.pickcaption strong { color:var(--ink); }
+@media (max-width:355px) {
+  .catpicker { padding-inline:8px; }
+  .pickgroups button { font-size:12px; }
+}
+.catpicker .pickcolors { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:4px; justify-items:center; }
+.catpicker .swatch { position:relative; margin:5px 0; }
+.catpicker .swatch::after { content:""; position:absolute; inset:-7px; }
