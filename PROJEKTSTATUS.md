@@ -45,3 +45,9 @@ Der Schalter „PDF einblenden“ lädt den Anhang auf Wunsch über den bestehen
 Beim Aktualisieren der Ansicht bleiben Seite, Zoom und Bildausschnitt erhalten. Schließen und Navigieren beenden den Ladevorgang und geben den PDF-Viewer frei. Keine Änderung der Rezeptdatei oder der Originale.
 
 Der Browsertest mit Chromium und simuliertem Dropbox-Download prüft die Vorschau, Seitenwechsel, Zoom, Scrollposition, Neuversuch, Schließen und Schreibfreiheit. Aufruf über `python tests/pdf-vorschau.py mehrseitig.pdf weitere.pdf` mit Playwright. Die erste Datei muss mindestens zwei Seiten haben. 25 Originale sowie die bestehenden Import-, Symbol- und Abgleichtests wurden geprüft. Ein Test auf einem echten iPhone steht aus.
+
+## V68 · Hinweise in Rezept und Kochansicht
+
+Nur Backofen, Zeit und Thermomix werden eigens angezeigt. Die bisherige automatische Herdkennzeichnung entfällt. Zeitspannen, Sekunden und Bruchteile von Stunden bleiben erkennbar. Keine Änderung gespeicherter Rezepttexte.
+
+Mit Playwright und Chromium prüft `python tests/schritte.py` beide Ansichten. Eine lokale Rezeptdatei als optionales Argument ermöglicht zusätzlich die Prüfung aller gespeicherten Schritte ohne Dropbox-Zugriff.
