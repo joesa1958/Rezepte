@@ -747,3 +747,19 @@ textarea.tnotesview:focus { background: var(--bg); border-radius: 8px; box-shado
 .catpicker .pickcolors { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:4px; justify-items:center; }
 .catpicker .swatch { position:relative; margin:5px 0; }
 .catpicker .swatch::after { content:""; position:absolute; inset:-7px; }
+
+/* Original-PDF im Rezept */
+.pdf-original { min-width:0; max-width:100%; }
+.pdf-toggle { scroll-margin-top:calc(8px + var(--safe-top)); }
+.pdf-toggle .liststat { overflow-wrap:anywhere; }
+.pdf-toggle .chev { transform:rotate(90deg); }
+.pdf-toggle[aria-expanded=true] .chev { transform:rotate(-90deg); }
+.pdf-external, .pdf-msg { display:block; border-top:1px solid var(--line2); text-align:center; font-size:15px; padding:12px; }
+.pdf-external { color:var(--accent); font-weight:600; text-decoration:none; }
+.pdf-tools { display:grid; grid-template-columns:1fr 1.4fr 1fr 1fr 1.45fr 1fr; align-items:center; background:var(--sel); border-block:1px solid var(--line); }
+.pdf-tools button { padding:0; min-height:46px; color:var(--accent); background:none; border:0; font-size:26px; font-weight:600; }
+.pdf-tools button:disabled { opacity:.32; }
+.pdf-tools button[data-act=pdfFit], .pdf-counter { font-size:14px; text-align:center; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.pdf-tools button[data-act=pdfMinus] { border-left:1px solid var(--line); }
+.pdf-sheet { overflow:auto; max-height:63vh; max-height:63dvh; background:white; min-height:100px; }
+.pdf-sheet canvas { display:block; max-width:none; height:auto; }
