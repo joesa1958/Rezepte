@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 65;
+const APP_VERSION = 66;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -87,11 +87,46 @@ const KAT_SYMBOLE = {
   zitrone: ['Zitrone', '<ellipse cx="12" cy="12" rx="8" ry="5.8" transform="rotate(-35 12 12)"/><path d="M17.8 5.8 19.5 4M6.2 18.2 4.5 20"/>'],
   pilz: ['Pilz', '<path d="M3.5 12a8.5 8.5 0 0 1 17 0zM9.5 12v6a2.5 2.5 0 0 0 5 0v-6"/>'],
   chili: ['Chili', '<path d="M7 20c6 0 12-5 12-12-2 0-2.5 2-4 4s-4 3.5-8 4.5c-1.5.4-1.5 3.5 0 3.5z"/><path d="M19 8c0-2-1-3.5-2.5-4"/>'],
-  wein: ['Weinglas', '<path d="M7 3h10c0 5-2 8.5-5 8.5S7 8 7 3zM12 11.5V20M8 20h8M7.3 6.5h9.4"/>']
+  wein: ['Weinglas', '<path d="M7 3h10c0 5-2 8.5-5 8.5S7 8 7 3zM12 11.5V20M8 20h8M7.3 6.5h9.4"/>'],
+  wohnmobil: ['Wohnmobil', '<path d="M4 17H2V6a1 1 0 0 1 1-1h13q3 0 3 3h-5v9H9m5-9h4l4 5v4h-1.8M14 13h8M5 8h6v4H5z"/><circle cx="6.5" cy="17" r="2.2"/><circle cx="18" cy="17" r="2.2"/>'],
+  zelt: ['Zelt', '<path d="M3 20 14 3M21 20 10 3M2 20h20M8 20l4-7 4 7"/>'],
+  feuer: ['Lagerfeuer', '<path d="M5 22l14-4M5 18l14 4M12 16c-6 0-7-5-5-9l2 3c3-2 4-5 3-8 7 5 8 14 0 14z"/>'],
+  berg: ['Berge', '<path d="M2 19l8-15 8 15H2zM7 10l3 2 3-2M14 11l3-4 5 12h-4"/>'],
+  sonne: ['Sonne', '<path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/><circle cx="12" cy="12" r="4.3"/>'],
+  picknick: ['Picknick', '<path d="M3 10h18l-3 10H6L3 10zM6 10l5-7m7 7-5-7M9 13l1 4m5-4-1 4"/>'],
+  brotdose: ['Brotdose', '<path d="M5 6h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM3 11h18M10 11v3h4v-3"/>'],
+  flasche: ['Trinkflasche', '<path d="M9 3h6v4l2.5 3v9a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-9L9 7zM9 7h6M7 12h10M7 17h10"/>'],
+  kompass: ['Kompass', '<path d="M16 8l-2.5 5.5L8 16l2.5-5.5z"/><circle cx="12" cy="12" r="9"/>'],
+  schonkost: ['Schonkost', '<path d="M3 13h18a9.5 9.5 0 0 1-18 0zM9 21h6M12 10.5 8.5 7A2.5 2.5 0 0 1 12 3.5 2.5 2.5 0 0 1 15.5 7z"/>'],
+  tee: ['Tee', '<path d="M3 8h14v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4zM17 9h1a3 3 0 0 1 0 6h-1M8 8v4m-2 0h4v4H6zM12 5l1-2"/>'],
+  wasser: ['Wasser', '<path d="M12 2c-2 4-7 9-7 12a7 7 0 0 0 14 0c0-3-5-8-7-12zM9 14q0 2 2 3"/>'],
+  smoothie: ['Smoothie', '<path d="M5 7h14l-2 14H7zM6 11h12M13 11l2-8 5-1"/>'],
+  honig: ['Honig', '<path d="M8 3h8v4H8zM8 7q-3 1-3 6v5q0 3 3 3h8q3 0 3-3v-5q0-5-3-6M9 13l3-2 3 2v3l-3 2-3-2z"/>'],
+  schoko: ['Schokolade', '<path d="M5 3h14v18H5zM5 9h14M5 15h14M12 3v18"/>'],
+  bohne: ['Kaffee', '<path d="M6 19C0 13 9 2 15 3c9 1 6 13-2 17q-4 2-7-1zM17 4c-9 4-2 12-11 15"/>'],
+  messbecher: ['Messbecher', '<path d="M2 5h14v15H5V9zM16 8h3q2 0 2 2v4q0 2-2 2h-3M5 10h5m-5 4h3m-3 3h5"/>'],
+  timer: ['Schnell', '<path d="M10 2h4M12 6V2m6 6 2-2M12 10v4l3 1"/><circle cx="12" cy="14" r="7.7"/>'],
+  ofen: ['Backofen', '<path d="M3 3h18v18H3zM3 8h18M7 12h10v6H7zM7 5.5h.2M12 5.5h.2M17 5.5h.2"/>'],
+  burger: ['Burger', '<path d="M3 10a9 7 0 0 1 18 0H3zM3 14h6l3 2 3-2h6M4 17q0 4 4 4h8q4 0 4-4M10 6.5h.1M14 6.5h.1"/>'],
+  tomate: ['Tomate', '<path d="M9 7C1 5 1 18 9 20q3 1 6 0c8-2 8-15 0-13M7 5l5 2 5-2M9 10l3-3 3 3m-3-3V3"/>'],
+  erdbeere: ['Erdbeere', '<path d="M12 21C9 21 3 12 5 9q2-4 7-2 5-2 7 2c2 3-4 12-7 12zM8 3l4 4 4-4M12 3v4M9 11h.1M15 11h.1M12 15h.1"/>'],
+  brezel: ['Brezel', '<path d="M7 18C-2 17 2 3 8 5c4 1 4 9 9 13M17 18c9-1 5-15-1-13-4 1-4 9-9 13M4 13q8 9 16 0"/>'],
+  rolle: ['Teigrolle', '<path d="M4 14 14 4l6 6-10 10zM7 17l-4 4M17 7l4-4"/>'],
+  waffel: ['Waffel', '<path d="M5 3h14l2 2v14l-2 2H5l-2-2V5zM9 3v18M15 3v18M3 9h18M3 15h18"/>']
 };
-const KAT_SYMBOL_NAMEN = Object.keys(KAT_SYMBOLE);
+const SYMBOL_GRUPPEN = [
+  ['Unterwegs', 'wohnmobil zelt grill feuer berg sonne picknick brotdose flasche kompass'],
+  ['Genuss', 'schonkost herz tasse tee wasser smoothie wein bohne honig schoko'],
+  ['Küche', 'besen teller topf pfanne kelle streuer buch messbecher timer ofen'],
+  ['Gerichte', 'nudeln suppe pizza fisch keule steak reis ei kaese burger'],
+  ['Garten', 'blatt karotte apfel kartoffel salat zitrone pilz chili tomate erdbeere'],
+  ['Backen', 'muffin aehre brot glas eis torte keks brezel rolle waffel']
+].map(([label, names]) => [label, names.split(' ')]);
 const STANDARD_SYMBOL = { essentials: 'streuer', grundlagen: 'besen', hauptgerichte: 'teller', 'ohne-fleisch': 'blatt', beilagen: 'karotte', backen: 'muffin', brotbacken: 'aehre', brot: 'brot', einkochen: 'glas', nudeln: 'nudeln', nachtisch: 'eis' };
 const SYMBOL_RATEN = [ // Symbol nach dem Kategorienamen, solange keins ausgewählt ist
+  [/wohnmobil|womo|camper|camping/, 'wohnmobil'], [/schonkost|aufbaukost/, 'schonkost'],
+  [/picknick/, 'picknick'], [/schnell|blitz/, 'timer'], [/smoothie/, 'smoothie'],
+  [/backofen|ofengericht/, 'ofen'], [/waffel/, 'waffel'], [/burger/, 'burger'],
   [/ohne fleisch|vegetar|vegan/, 'blatt'], [/kartoffel/, 'kartoffel'], [/geflügel|hähnchen|huhn|ente|gans|pute/, 'keule'], [/fisch|meeres|lachs/, 'fisch'],
   [/soß|sauce|soss|dip/, 'kelle'], [/kurs|unterlag|wissen|tipp|anleitung|buch/, 'buch'], [/fleisch|steak|rind|schwein|braten|wild/, 'steak'],
   [/salat/, 'salat'], [/suppe|eintopf/, 'suppe'], [/pizza|flammkuchen/, 'pizza'], [/kuchen|torte/, 'torte'], [/plätzchen|keks|weihnacht/, 'keks'],
@@ -99,7 +134,13 @@ const SYMBOL_RATEN = [ // Symbol nach dem Kategorienamen, solange keins ausgewä
   [/gemüse|beilage/, 'karotte'], [/dessert|nachtisch|eis/, 'eis'], [/brot/, 'brot'], [/back/, 'muffin'], [/obst|frucht/, 'apfel'], [/pilz/, 'pilz'],
   [/scharf|chili/, 'chili'], [/pfanne/, 'pfanne'], [/kaffee|tee/, 'tasse'], [/gewürz/, 'streuer'], [/nudel|pasta/, 'nudeln'], [/einkoch|marmelade/, 'glas']
 ];
-const symName = c => (c && (KAT_SYMBOLE[c.icon] ? c.icon : STANDARD_SYMBOL[c.id] || (SYMBOL_RATEN.find(([re]) => re.test((c.name || '').toLowerCase())) || [])[1])) || 'topf';
+function symName(c) {
+  if (!c) return 'topf';
+  // Bestehende Zuordnung aus der alten Auswahl. Erneute manuelle Auswahl hat Vorrang.
+  if (!c.iconChosen && c.icon === 'brot' && c.name === 'Schonkost & Aufbaukost') return 'schonkost';
+  if (Object.prototype.hasOwnProperty.call(KAT_SYMBOLE, c.icon)) return c.icon;
+  return STANDARD_SYMBOL[c.id] || SYMBOL_RATEN.find(([re]) => re.test((c.name || '').toLowerCase()))?.[1] || 'topf';
+}
 const katSvg = (name, size = 22) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${(KAT_SYMBOLE[name] || KAT_SYMBOLE.topf)[1]}</svg>`;
 
 /* Farben wie in der Reisen-App: [heller Hintergrund, Farbe, dunkel] */
@@ -862,7 +903,7 @@ function homeBody() {
   return `${tiles('Zum Weiterkochen', weiter, 'cookResume')}${tiles('Demnächst geplant', planned)}
     <section class="group"><div class="grouphead"><span class="grouptitle">Kategorien</span></div>
       <div class="catgrid">${view.cats.map(c => { const [bg, fg] = FARBEN[c.color] || FARBEN.grau, n = recipesIn(c.id).length;
-        return `<a class="cattile" href="#/kategorie/${encodeURIComponent(c.id)}"><span class="catdot" style="background:${bg};color:${fg}">${katSvg(symName(c))}</span><span class="catname">${esc(c.name)}</span><span class="catn">${n || ''}</span></a>`; }).join('')}
+        return `<a class="cattile" href="#/kategorie/${encodeURIComponent(c.id)}"><span class="catdot" style="background:${bg};color:${fg}">${katSvg(symName(c))}</span><span class="catname">${esc(c.name).replace(/(Camper)(küche)|(Aufbau)(kost)/gi, word => word.slice(0,6) + '\u00ad' + word.slice(6))}</span><span class="catn">${n || ''}</span></a>`; }).join('')}
       ${loose.length ? `<a class="cattile" href="#/kategorie/"><span class="catdot" style="background:#ECEBE7;color:#6B6A65">${katSvg('topf')}</span><span class="catname">Ohne Kategorie</span><span class="catn">${loose.length}</span></a>` : ''}</div>
     </section>`;
 }
@@ -1166,12 +1207,18 @@ function vEdit(id) {
     </main>
   </div>`;
 }
-let catDel = null, catPick = null;
+let catDel = null, catPick = null, symbolGroup = null;
 function catPicker(c) {
   const [bg, fg] = FARBEN[c.color] || FARBEN.grau, akt = symName(c);
+  const group = symbolGroup ?? Math.max(0, SYMBOL_GRUPPEN.findIndex(([, names]) => names.includes(akt)));
   return `<div class="catpicker">
-    <div class="pickgrid">${KAT_SYMBOL_NAMEN.map(n => `<button class="pickicon ${n === akt ? 'on' : ''}" data-act="catIcon" data-c="${esc(c.id)}" data-i="${n}" style="${n === akt ? `background:${bg};color:${fg}` : ''}" aria-label="${esc(KAT_SYMBOLE[n][0])}">${katSvg(n)}</button>`).join('')}</div>
-    <div class="pickcolors">${FARB_NAMEN.map(f => `<button class="swatch ${f === c.color ? 'on' : ''}" data-act="catColorSet" data-c="${esc(c.id)}" data-f="${f}" style="background:${FARBEN[f][0]};border-color:${FARBEN[f][1]}" aria-label="Farbe ${f}"><span style="background:${FARBEN[f][1]}"></span></button>`).join('')}</div>
+    <div class="pickhead"><strong>Symbole</strong><button class="textbtn" data-act="catPick" data-c="${esc(c.id)}">Schließen</button></div>
+    <div class="pickgroups" role="group" aria-label="Symbolgruppen">${SYMBOL_GRUPPEN.map(([label],i) =>
+      `<button data-act="catGroup" data-i="${i}" aria-pressed="${group === i}">${label}</button>`).join('')}</div>
+    <div class="pickgrid" role="group" aria-label="${SYMBOL_GRUPPEN[group][0]}">${SYMBOL_GRUPPEN[group][1].map(n =>
+      `<button class="pickicon ${n === akt ? 'on' : ''}" data-act="catIcon" data-c="${esc(c.id)}" data-i="${n}" aria-pressed="${n === akt}" style="${n === akt ? `background:${bg};color:${fg}` : ''}" aria-label="${esc(KAT_SYMBOLE[n][0])}">${katSvg(n,25)}</button>`).join('')}</div>
+    <div class="pickcaption">Ausgewählt · <strong>${esc(KAT_SYMBOLE[akt][0])}</strong></div>
+    <div class="pickcolors" role="group" aria-label="Farbe">${FARB_NAMEN.map(f => `<button class="swatch ${f === c.color ? 'on' : ''}" data-act="catColorSet" data-c="${esc(c.id)}" data-f="${f}" style="background:${FARBEN[f][0]};border-color:${FARBEN[f][1]}" aria-pressed="${f === c.color}" aria-label="Farbe ${f}"><span style="background:${FARBEN[f][1]}"></span></button>`).join('')}</div>
   </div>`;
 }
 function vCats() {
@@ -1179,7 +1226,7 @@ function vCats() {
     <header class="top">${topBar('', '', `<a class="textbtn strong" href="#/">Fertig</a>`)}<h1>Kategorien</h1></header>
     <main class="content">
       <div class="card">${view.cats.map((c, i) => { const [bg, fg] = FARBEN[c.color] || FARBEN.grau, n = recipesIn(c.id).length;
-        return `<div class="catitem" data-id="${esc(c.id)}"><div class="erow catrow"><button class="catdot catbtn ${catPick === c.id ? 'open' : ''}" data-act="catPick" data-c="${esc(c.id)}" style="background:${bg};color:${fg}" aria-label="Symbol und Farbe wählen">${katSvg(symName(c))}</button>
+        return `<div class="catitem" data-id="${esc(c.id)}"><div class="erow catrow"><button class="catdot catbtn ${catPick === c.id ? 'open' : ''}" data-act="catPick" data-c="${esc(c.id)}" style="background:${bg};color:${fg}" aria-expanded="${catPick === c.id}" aria-label="Symbol und Farbe für ${esc(c.name)} wählen">${katSvg(symName(c))}</button>
           <input class="catinput" data-cat="${esc(c.id)}" value="${esc(c.name)}" aria-label="Name der Kategorie">
           <button class="minus" data-act="catDel" data-c="${esc(c.id)}" aria-label="Kategorie löschen"><span></span></button>
           <span class="draghandle" aria-label="Zum Verschieben ziehen">${I.grip}</span></div>
@@ -1187,7 +1234,7 @@ function vCats() {
           ${catDel === c.id ? `<div class="para" style="color:var(--danger)">${n ? `Erst die ${n} Rezept${n === 1 ? '' : 'e'} verschieben, dann löschen.` : 'Leere Kategorie löschen? Noch einmal auf das rote Minus tippen.'}</div>` : ''}</div>`; }).join('')}
         <div class="addrow"><span class="plus">+</span><input data-act="catAdd" placeholder="Neue Kategorie" enterkeyhint="done"></div>
       </div>
-      <p class="hint">Symbol antippen, um Symbol und Farbe zu wählen. Am Griff rechts ziehen, um die Reihenfolge zu ändern. Löschen geht nur bei leeren Kategorien.</p>
+      <p class="hint">Tippe links auf das Symbol. Wähle eine Gruppe, ein Symbol und eine Farbe. Am Griff rechts ziehen, um die Reihenfolge zu ändern. Löschen geht nur bei leeren Kategorien.</p>
     </main>
   </div>`;
 }
@@ -1629,8 +1676,13 @@ document.addEventListener('click', e => {
     case 'shopPaste': { const i = +el.dataset.i; clipImage().then(f => f && setShopPhoto(id, i, f)); break; }
     case 'photoDel': { const old = view.recipes[id].photo; commit({ t: 'setRecipe', id, patch: { photo: '' } }); if (old) dbxApi('files/delete_v2', { path: old }).catch(() => {}); break; }
     case 'catColor': { const c = cat(el.dataset.c), i = FARB_NAMEN.indexOf(c.color); commit({ t: 'setCat', id: c.id, patch: { color: FARB_NAMEN[(i + 1) % FARB_NAMEN.length] } }); break; }
-    case 'catPick': catPick = catPick === el.dataset.c ? null : el.dataset.c; render(); break;
-    case 'catIcon': commit({ t: 'setCat', id: el.dataset.c, patch: { icon: el.dataset.i } }); break;
+    case 'catPick':
+      catPick = catPick === el.dataset.c ? null : el.dataset.c;
+      symbolGroup = null; render();
+      if (catPick) requestAnimationFrame(() => $('.catpicker')?.closest('.catitem')?.scrollIntoView({block:'nearest'}));
+      break;
+    case 'catGroup': symbolGroup = Number(el.dataset.i); render(); break;
+    case 'catIcon': commit({ t: 'setCat', id: el.dataset.c, patch: { icon: el.dataset.i, iconChosen: true } }); break;
     case 'catColorSet': commit({ t: 'setCat', id: el.dataset.c, patch: { color: el.dataset.f } }); break;
     case 'catMove': commit({ t: 'moveCat', id: el.dataset.c, dir: +el.dataset.d }); break;
     case 'catDel': {
@@ -1725,7 +1777,16 @@ document.addEventListener('change', async e => {
   if (t.id === 'n-pdfraw' && t.files && t.files[0]) { const f = t.files[0], nid = uid();
     commit({ t: 'setRecipe', id: nid, patch: { kind: 'notiz', name: clean1(f.name.replace(/\.pdf$/i, '')) || 'Dokument', cat: ($('#n-cat') || {}).value || '', ingredients: [], steps: [] } }, true);
     location.hash = '#/rezept/' + encodeURIComponent(nid); await attachPdf(nid, f); return; }
-  if (t.matches('.catinput')) { const v = t.value.trim(); if (v && v !== (cat(t.dataset.cat) || {}).name) commit({ t: 'setCat', id: t.dataset.cat, patch: { name: v } }, true); return; }
+  if (t.matches('.catinput')) {
+    const v = t.value.trim(), c = cat(t.dataset.cat);
+    if (v && c && v !== c.name) {
+      const patch = { name: v };
+      const icon = symName(c);
+      if (icon !== c.icon && ['wohnmobil','schonkost'].includes(icon)) patch.icon = icon;
+      commit({ t: 'setCat', id: c.id, patch }, true);
+    }
+    return;
+  }
   if (t.matches('[data-act="catAdd"]')) {
     const v = t.value.trim(); if (!v) return;
     const used = new Set(view.cats.map(c => c.color));
