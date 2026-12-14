@@ -47,7 +47,7 @@ Neue Version: `APP_VERSION` in `app.js`, `version.json` und die `?v=`-Angaben in
 
 ## Garschritte (seit Version 6)
 
-Die App erkennt am Text eines Schritts, ob er ein Garschritt ist (Backofen, Steinbackofen, Holzbackofen oder Herd, mit Temperatur, Einstellung und Zeit), und hebt ihn farbig hervor. An den Daten ändert sich nichts: `steps` bleiben reine Texte. Über der Zubereitung steht ein Vorheiz-Hinweis aus dem ersten Ofen-Schritt. Einen eigenen Timer gibt es bewusst nicht.
+Ab V68 hebt die App nur Backofenangaben (auch Holz- und Steinbackofen), Zeitangaben einschließlich Gehzeiten sowie Thermomix-Einstellungen hervor. Beim Kochen auf dem Herd bleibt die Dauer als Zeithinweis sichtbar. Der ursprüngliche Schritttext bleibt erhalten. Der Vorheizhinweis richtet sich nach dem ersten Ofenschritt mit Temperatur. Einen eigenen Timer gibt es bewusst nicht.
 
 
 ## Dokumente (seit Version 9)
