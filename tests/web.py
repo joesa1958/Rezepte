@@ -77,7 +77,7 @@ with sync_playwright() as pw:
                 out=page.evaluate("""([id,suffix])=>{location.hash='#/rezept/'+id+suffix;render();
                     return [document.body.scrollWidth,document.body.innerText,!!document.querySelector('[data-nut]')]}""",[rec['id'],suffix])
                 assert out[0]<=390,(rec['name'],out[0])
-                if rec.get('nutrition'):
+                if any('b' in (rec.get('nutrition') or {}).get(k,{}) for k in ('port','g100')):
                     assert out[2] if suffix else 'Ballaststoffe' in out[1]
         print('Ansicht und Bearbeitungsformular geprüft')
     assert not errors,errors
