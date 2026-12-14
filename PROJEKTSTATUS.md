@@ -2,7 +2,7 @@
 
 ## Stand
 
-V64 ist veröffentlicht. Der unveränderte Git-Stand 3c20adfbb046bc400dcd5f2a49c556941e0d867d steht auf sicherung-v64-20261214. V65 ist ein unveröffentlichter Prüfkandidat auf entwicklung-import-20261214. Das Programm wird weiterhin über main bereitgestellt. Kein automatischer Merge.
+V65 ist der Stand für die Veröffentlichung über GitHub Pages. Der unveränderte Git-Stand 3c20adfbb046bc400dcd5f2a49c556941e0d867d steht auf sicherung-v64-20261214. V65 wurde auf entwicklung-import-20261214 geprüft. Das Programm wird weiterhin über main bereitgestellt. Vor dem Übernehmen den Stand von main mit dem geprüften Ausgangsstand abgleichen.
 
 Die inhaltliche Korrektur der beiden geprüften Kategorien wurde getrennt bereitgestellt und nach dem Schreiben zurückgelesen. Private Daten und Originaldateien bleiben außerhalb dieses Repositorys. Der private Prüfbericht enthält den Änderungsnachweis und die Rücksicherung.
 
@@ -28,4 +28,4 @@ Bestanden in Chromium bei 390 × 844 Pixeln. 25 PDF-Dateien wurden mit dem einge
 
 ## Freigabe
 
-Der veröffentlichte GutEssen-Stand berechnet Zutaten selbst. Eine getrennte Anpassung auf pruefung-rezeptwerte-20261214 im Projekt Naehrwerte bietet die Portionsübernahme an. Vor einer gemeinsamen Freigabe den vollständigen Live-Abgleich auf dem angemeldeten iPhone einschließlich Tagebuch und erneuter Synchronisation prüfen. V64 blendet neue Gesamtzeit- und Ballaststofffelder aus. Die vollständigen Schätzwerte sind im privaten Prüfbericht enthalten.
+Der veröffentlichte GutEssen-Stand berechnet Zutaten selbst. Eine getrennte Anpassung auf pruefung-rezeptwerte-20261214 im Projekt Naehrwerte bietet die Portionsübernahme an. Vor der Freigabe der GutEssen-Änderung den vollständigen Live-Abgleich auf dem angemeldeten iPhone einschließlich Tagebuch und erneuter Synchronisation prüfen. V64 blendet neue Gesamtzeit- und Ballaststofffelder aus. Die vollständigen Schätzwerte sind im privaten Prüfbericht enthalten.
