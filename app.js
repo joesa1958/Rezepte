@@ -6,7 +6,7 @@ const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
 const DATA_PATH = '/rezepte.json';
 const PHOTO_DIR = '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 66;
+const APP_VERSION = 67;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -940,8 +940,107 @@ function vCatEdit(id) { // Reihenfolge der Rezepte einer Kategorie per Griff
     </main>
   </div>`;
 }
-const pdfName = p => decodeURIComponent(String(p || '').split('/').pop()).replace(/\.pdf$/i, '');
-const pdfCard = r => `<div class="card">${photoSrc(r.pdf) ? `<a class="row" href="${esc(photoSrc(r.pdf))}" target="_blank" rel="noopener">${I.doc}<span class="listtext"><span class="listname">PDF öffnen</span><span class="liststat">${esc(pdfName(r.pdf))}</span></span><span class="chev">${I.chev}</span></a>` : `<div class="row">${I.doc}<span class="label" style="color:var(--muted)">PDF wird geladen …</span></div>`}</div>`;
+function pdfName(p) {
+  const name = String(p || '').split('/').pop().replace(/\.pdf$/i,'');
+  try { return decodeURIComponent(name); } catch { return name; }
+}
+/* PDF-Vorschau nur auf Anforderung. Pro Ansicht bleibt eine Seite im Speicher. */
+let docPreview = null;
+function pdfCard(r) {
+  const link = photoSrc(r.pdf), open = docPreview?.id === r.id && docPreview.path === r.pdf;
+  return `<div class="card pdf-original">
+    <button class="row pdf-toggle" data-act="pdfToggle" aria-expanded="${open}" aria-controls="pdf-inline">
+      ${I.doc}<span class="listtext"><span class="listname">PDF ${open ? 'ausblenden' : 'einblenden'}</span><span class="liststat">${esc(pdfName(r.pdf))}</span></span><span class="chev">${I.chev}</span>
+    </button>
+    <div id="pdf-inline" hidden></div>
+    ${link ? `<a class="pdf-external" href="${esc(link)}" target="_blank" rel="noopener noreferrer">PDF separat öffnen ↗</a>` : ''}
+  </div>`;
+}
+function closeDocPreview() {
+  const v = docPreview;
+  if (!v) return;
+  docPreview = null;
+  v.controller.abort();
+  v.task?.cancel();
+  v.loading?.destroy().catch(() => {});
+  v.box.remove();
+}
+function previewMessage(v, failed = false) {
+  v.box.innerHTML = failed
+    ? '<div class="pdf-msg" role="alert">Das PDF konnte nicht angezeigt werden.<br><button class="textbtn" data-act="pdfRetry">Erneut versuchen</button></div>'
+    : '<div class="pdf-msg" role="status">PDF wird geladen …</div>';
+}
+async function openDocPreview(id) {
+  const path = view.recipes[id]?.pdf;
+  if (!path) return;
+  closeDocPreview();
+  const box = document.createElement('div');
+  box.id = 'pdf-inline';
+  const v = docPreview = {id, path, box, page:1, zoom:100, seq:0, controller:new AbortController()};
+  previewMessage(v);
+  render();
+  if (docPreview !== v) return;
+  $('.pdf-toggle')?.scrollIntoView({block:'start'});
+  try {
+    const lib = await loadPdfJs();
+    if (docPreview !== v) return;
+    const token = await accessToken();
+    if (docPreview !== v) return;
+    const response = await fetch('https://content.dropboxapi.com/2/files/download', {
+      method:'POST', signal:v.controller.signal,
+      headers:{Authorization:'Bearer '+token,'Dropbox-API-Arg':dbxArg({path})}
+    });
+    if (!response.ok) throw Error('PDF-Download');
+    const data = new Uint8Array(await response.arrayBuffer());
+    if (docPreview !== v) return;
+    v.loading = lib.getDocument({data, isEvalSupported:false});
+    v.pdf = await v.loading.promise;
+    if (docPreview !== v) return;
+    box.innerHTML = `<div class="pdf-tools" role="group" aria-label="PDF-Ansicht">
+      <button data-act="pdfPrev" aria-label="Vorherige Seite">‹</button>
+      <span class="pdf-counter" aria-live="polite"></span>
+      <button data-act="pdfNext" aria-label="Nächste Seite">›</button>
+      <button data-act="pdfMinus" aria-label="Verkleinern">−</button>
+      <button data-act="pdfFit" aria-label="Auf Seitenbreite zurücksetzen"></button>
+      <button data-act="pdfPlus" aria-label="Vergrößern">+</button>
+    </div><div class="pdf-sheet" tabindex="0" role="region" aria-label="PDF-Seite"></div>`;
+    drawDocPage(v);
+  } catch (e) { if (docPreview === v) previewMessage(v,true); }
+}
+async function drawDocPage(v) {
+  const seq = ++v.seq, box = v.box, sheet = box.querySelector('.pdf-sheet');
+  v.task?.cancel();
+  const btn = name => box.querySelector('[data-act="pdf'+name+'"]');
+  btn('Prev').disabled = v.page === 1;
+  btn('Next').disabled = v.page === v.pdf.numPages;
+  btn('Minus').disabled = v.zoom === 100;
+  btn('Plus').disabled = v.zoom === 300;
+  btn('Fit').textContent = v.zoom+' %';
+  box.querySelector('.pdf-counter').textContent = v.page+' / '+v.pdf.numPages;
+  sheet.setAttribute('aria-busy','true');
+  sheet.scrollTo(0,0);
+  sheet.replaceChildren();
+  try {
+    const page = await v.pdf.getPage(v.page);
+    if (v !== docPreview || seq !== v.seq) return;
+    const base = page.getViewport({scale:1});
+    const width = Math.min(2800, Math.max(1300,sheet.clientWidth * devicePixelRatio * v.zoom/100));
+    const scale = Math.min(width/base.width, Math.sqrt(5000000/(base.width*base.height)), 4000/base.height);
+    const viewport = page.getViewport({scale});
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.ceil(viewport.width);
+    canvas.height = Math.ceil(viewport.height);
+    canvas.style.width = v.zoom+'%';
+    canvas.setAttribute('role','img');
+    canvas.setAttribute('aria-label','Seite '+v.page+' von '+v.pdf.numPages);
+    sheet.append(canvas);
+    v.task = page.render({canvasContext:canvas.getContext('2d'),viewport});
+    await v.task.promise;
+    page.cleanup();
+    if (v === docPreview && seq === v.seq) sheet.setAttribute('aria-busy','false');
+  } catch(e) { if (docPreview === v && seq === v.seq) previewMessage(v,true); }
+}
+
 /* Foto aus der Zwischenablage (z. B. auf einer Webseite kopiert); das iPhone fragt mit „Einsetzen“ nach */
 async function pastePhoto(id) {
   if (!navigator.clipboard || !navigator.clipboard.read) { toast('Einfügen geht in diesem Browser nicht – bitte „Foto hinzufügen“ nutzen'); return; }
@@ -1347,7 +1446,16 @@ function render() {
   const sy = key === lastRouteKey ? window.scrollY : 0;
   const html = !connected() ? vLogin() : r.v === 'cat' ? vCat(r.id) : r.v === 'catEdit' ? vCatEdit(r.id) : r.v === 'recipe' ? vRecipe(r.id) : r.v === 'edit' ? vEdit(r.id)
     : r.v === 'cook' ? vCook(r.id) : r.v === 'cats' ? vCats() : r.v === 'settings' ? vSettings() : r.v === 'new' ? vNew(r.id) : vHome();
+  const sheet = docPreview?.box.querySelector('.pdf-sheet');
+  const left = sheet?.scrollLeft, top = sheet?.scrollTop;
   $('#app').innerHTML = html;
+  if (docPreview) {
+    const slot = $('#pdf-inline');
+    if (slot && r.v === 'recipe' && r.id === docPreview.id && view.recipes[r.id]?.pdf === docPreview.path) {
+      slot.replaceWith(docPreview.box);
+      sheet?.scrollTo(left,top);
+    } else closeDocPreview();
+  }
   renderStatus(); autosize();
   window.scrollTo(0, sy);
   lastRouteKey = key;
@@ -1634,6 +1742,22 @@ document.addEventListener('click', e => {
     case 'newNote': { const nid = uid(); commit({ t: 'setRecipe', id: nid, patch: { kind: 'notiz', name: '', cat: ($('#n-cat') || {}).value || '', ingredients: [], steps: [] } }, true); lastEdit = nid; location.hash = '#/rezept/' + nid + '/bearbeiten'; setTimeout(() => { const n = $('#f-name'); if (n) n.focus(); }, 80); break; }
     case 'orderAbc': { recipesIn(el.dataset.id).forEach(x => { if (x.pos != null) commit({ t: 'setRecipe', id: x.id, patch: { pos: null } }); }); render(); break; }
     case 'toggleKind': { const rec = view.recipes[id]; commit({ t: 'setRecipe', id, patch: { kind: isNote(rec) ? '' : 'notiz' } }); break; }
+    case 'pdfToggle':
+      if (docPreview) { closeDocPreview(); render(); }
+      else openDocPreview(id);
+      break;
+    case 'pdfRetry': openDocPreview(id); break;
+    case 'pdfPrev': case 'pdfNext': case 'pdfPlus': case 'pdfMinus': case 'pdfFit': {
+      const v = docPreview;
+      if (!v?.pdf) break;
+      if (act === 'pdfPrev') v.page = Math.max(1,v.page-1);
+      if (act === 'pdfNext') v.page = Math.min(v.pdf.numPages,v.page+1);
+      if (act === 'pdfPlus') v.zoom = Math.min(300,v.zoom+50);
+      if (act === 'pdfMinus') v.zoom = Math.max(100,v.zoom-50);
+      if (act === 'pdfFit') v.zoom = 100;
+      drawDocPage(v);
+      break;
+    }
     case 'photoBig': if (e.target.closest('.pill')) break; bigPhoto = id; render(); break;
     case 'photoClose': bigPhoto = null; render(); break;
     case 'newEmpty': newRecipe(($('#n-cat') || {}).value || ''); break;
