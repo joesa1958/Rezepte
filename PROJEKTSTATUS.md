@@ -29,3 +29,11 @@ Bestanden in Chromium bei 390 × 844 Pixeln. 25 PDF-Dateien wurden mit dem einge
 ## Freigabe
 
 Der veröffentlichte GutEssen-Stand berechnet Zutaten selbst. Eine getrennte Anpassung auf pruefung-rezeptwerte-20261214 im Projekt Naehrwerte bietet die Portionsübernahme an. Vor der Freigabe der GutEssen-Änderung den vollständigen Live-Abgleich auf dem angemeldeten iPhone einschließlich Tagebuch und erneuter Synchronisation prüfen. V64 blendet neue Gesamtzeit- und Ballaststofffelder aus. Die vollständigen Schätzwerte sind im privaten Prüfbericht enthalten.
+
+## V66 · Kategoriesymbole
+
+V66 baut auf V65 auf. Die Auswahl enthält 60 eingebettete Liniensymbole in sechs Gruppen und die neun bestehenden Farben. Auf der Startseite den Stift und anschließend das Symbol neben dem Kategorienamen antippen. Die Gruppe wechseln, auf ein Symbol tippen und über „Fertig“ zurückkehren. Die Auswahl wird wie bisher automatisch gespeichert.
+
+Für Camperküche und Schonkost gibt es eigene Standardsymbole. Das bisherige Brotsymbol der Kategorie „Schonkost & Aufbaukost“ wird in der Ansicht durch die Schale mit Herz ersetzt. Eine erneute manuelle Wahl, auch von Brot, hat Vorrang. Beim Öffnen ist keine Umschreibung der Rezeptdatei nötig.
+
+Zusätzlicher Test mit Python und Playwright über `python tests/symbole.py`. Prüft die sechs Gruppen, alle Motive, vier Bildschirmbreiten, Farbauswahl und Beibehaltung der manuellen Auswahl beim Neuladen.
