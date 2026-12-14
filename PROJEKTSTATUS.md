@@ -37,3 +37,11 @@ V66 baut auf V65 auf. Die Auswahl enthält 60 eingebettete Liniensymbole in sech
 Für Camperküche und Schonkost gibt es eigene Standardsymbole. Das bisherige Brotsymbol der Kategorie „Schonkost & Aufbaukost“ wird in der Ansicht durch die Schale mit Herz ersetzt. Eine erneute manuelle Wahl, auch von Brot, hat Vorrang. Beim Öffnen ist keine Umschreibung der Rezeptdatei nötig.
 
 Zusätzlicher Test mit Python und Playwright über `python tests/symbole.py`. Prüft die sechs Gruppen, alle Motive, vier Bildschirmbreiten, Farbauswahl und Beibehaltung der manuellen Auswahl beim Neuladen.
+
+## V67 · Original-PDF im Rezept lesen
+
+Der Schalter „PDF einblenden“ lädt den Anhang auf Wunsch über den bestehenden Dropbox-Zugang. PDF.js zeigt jeweils eine Seite direkt in der Rezept- oder Dokumentansicht. Die Pfeile wechseln die Seite, Plus und Minus ändern den Zoom von 100 bis 300 Prozent. Die Prozentanzeige setzt auf Seitenbreite zurück. „PDF separat öffnen“ bleibt verfügbar, sobald der temporäre Link vorliegt.
+
+Beim Aktualisieren der Ansicht bleiben Seite, Zoom und Bildausschnitt erhalten. Schließen und Navigieren beenden den Ladevorgang und geben den PDF-Viewer frei. Keine Änderung der Rezeptdatei oder der Originale.
+
+Der Browsertest mit Chromium und simuliertem Dropbox-Download prüft die Vorschau, Seitenwechsel, Zoom, Scrollposition, Neuversuch, Schließen und Schreibfreiheit. Aufruf über `python tests/pdf-vorschau.py mehrseitig.pdf weitere.pdf` mit Playwright. Die erste Datei muss mindestens zwei Seiten haben. 25 Originale sowie die bestehenden Import-, Symbol- und Abgleichtests wurden geprüft. Ein Test auf einem echten iPhone steht aus.
