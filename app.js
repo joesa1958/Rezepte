@@ -345,6 +345,9 @@ async function sync(manual) {
             const up = await dbxUpload(computeView(), null); if (up.conflict) continue; store.base = computeView(); store.rev = up.rev; }
           break;
         }
+        if (TEST && !store.rev && !await dbxDownload()) { // vor dem Verbinden schon etwas angelegt: trotzdem erst die Kopie der echten Rezepte holen
+          const echt = await dbxDownload(ECHT_PATH); if (echt) { store.base = ensureDoc(echt.data); view = computeView(); }
+        }
         const up = await dbxUpload(computeView(), store.rev);
         if (up.conflict) { // jemand anderes hat gespeichert: neu laden, eigene Änderungen darauf anwenden
           const remote = await dbxDownload();

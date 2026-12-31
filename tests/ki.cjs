@@ -130,6 +130,24 @@ const T = {
     assert.deepEqual(e.a, { qty: '6 cups', rest: 'Äpfel, in Scheiben (etwa 700 g)' }); assert.deepEqual(e.b, { qty: '12 cups', rest: 'Äpfel, in Scheiben (etwa 1.400 g)' }); assert.deepEqual(e.c, { qty: '1½ cup', rest: 'Zucker (etwa 300 g)' }); assert.equal(e.alt, 'Tomaten (etwa 400 g)');
     assert.equal(e.rund, '6 cups Äpfel, in Scheiben (etwa 700 g)'); assert.equal(e.gar[0].temp, '220 → 175 °C'); assert.doesNotMatch(e.heiz, /425|350/); await ruhig(x);
   },
+  async 'Teigvorschlag von 500 auf 450 g geändert, vor oder nach dem Übernehmen: alle Nährwerte folgen'() {
+    const P = clon(PIE); P.naehrwerte.verlust = 15; Object.assign(P.vorschlaege[0], { text: '500 g Mürbeteig (Boden und Deckel)', gramm: 500 });
+    const lauf = async (vor, nach) => {
+      const x = await app({ antwort: [200, [{ phase: 'ki' }, { ergebnis: { rezept: P } }]] }), { page, d } = x, karte = t => page.locator('.vor', { hasText: t }), ja = async t => karte(t).getByRole('button', { name: 'Übernehmen' }).click();
+      await fotos(page); await los(page); await pruef(page); await ja('Menge fehlt');
+      if (vor) await karte('Zutat fehlt: Teig').locator('textarea').fill(vor + ' g Mürbeteig (Boden und Deckel)'); await ja('Zutat fehlt: Teig');
+      if (nach) { const f = page.locator('textarea[data-kiz="zutaten"]').last(); await f.fill(nach + ' g Mürbeteig (Boden und Deckel)'); await f.blur(); }
+      await page.getByRole('button', { name: 'Übernehmen' }).last().click(); await page.locator('.rtitle').waitFor(); await gespeichert(page);
+      const r = Object.values(doc(d).recipes).find(y => y.id !== 'alt'); await ruhig(x); return { t: r.ki.liste[0].t === r.ingredients.at(-1) ? r.ingredients.at(-1) : '', n: r.nutrition };
+    };
+    const [a, b, c] = await Promise.all([lauf(), lauf(450), lauf(0, 450)]); if (process.env.ZEIG) console.log(JSON.stringify([a, b], null, 1));
+    assert.match(a.t, /^500 g/); assert.match(b.t, /^450 g/); assert.deepEqual(c, b); assert.ok(b.n.gPort < a.n.gPort && b.n.port.kcal < a.n.port.kcal && b.n.port.f < a.n.port.f && b.n.port.kh < a.n.port.kh);
+  },
+  async 'Testversion: vor dem Verbinden angelegt, danach sind die echten Rezepte trotzdem als Kopie da'() {
+    const x = await app(), { page, d } = x; d.box.delete('/rezepte-test.json');
+    await page.evaluate(async () => { store.base = emptyDoc(); store.rev = null; store.pending = []; view = computeView(); commit({ t: 'setRecipe', id: 'neu1', patch: { name: 'Vorher angelegt', cat: 'backen' } }); await sync(); }); await gespeichert(page);
+    assert.deepEqual(Object.keys(doc(d).recipes).sort(), ['alt', 'neu1']); assert.equal(d.box.get('/rezepte.json'), JSON.stringify(ALT)); await ruhig(x);
+  },
   async 'Import mit Vorschlägen: Apple Pie, einzeln übernehmen, ändern, weglassen, rückgängig; Nährwerte rechnen ohne KI mit'() {
     const x = await app({ antwort: [200, [{ phase: 'ki' }, { ergebnis: { rezept: PIE } }]] }), { page, d } = x, karte = t => page.locator('.vor', { hasText: t }), kcal = b => page.inputValue(`[data-kin="${b}.kcal"]`);
     await fotos(page); await los(page); await pruef(page); assert.equal(d.ki[0].modus, 'import'); assert.match(await page.innerText('#p-vor'), /4 offen/i); await bild(page, '20-vorschlaege');
