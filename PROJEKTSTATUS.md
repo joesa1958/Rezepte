@@ -52,6 +52,13 @@ Nur Backofen, Zeit und Thermomix werden eigens angezeigt. Die bisherige automati
 
 Mit Playwright und Chromium prüft `python tests/schritte.py` beide Ansichten. Eine lokale Rezeptdatei als optionales Argument ermöglicht zusätzlich die Prüfung aller gespeicherten Schritte ohne Dropbox-Zugriff.
 
+## V70 · Korrekturen aus dem Gerätetest (Testversion, nicht veröffentlicht)
+
+- „knapp“, „gut“, „etwa“, „circa“, „rund“ und „ungefähr“ vor einer Zahl gehören zur Menge und werden mit umgerechnet.
+- „die anderen Zutaten“ nimmt das Ei mit, wenn später nur mit Eigelb bestrichen wird. Das Wort „ein“ gilt nicht mehr als Ei.
+- Ohne Kategorie entscheidet der Name (Zopf, Brot, Kuchen …), ob „Backzeit“ und „Jetzt backen“ steht.
+- Salz ohne genaue Menge steht bei KI-Rezepten als „unbekannt“ in den Nährwerten.
+
 ## V69 · KI-Import für Fotos und Handschrift (Testversion, nicht veröffentlicht)
 
 - Rückfallstand ist V68, Zweig `sicherung-v68-20261231`. V69 liegt nur im Entwicklungszweig und auf der getrennten Testadresse.

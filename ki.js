@@ -114,7 +114,7 @@ const KI = (() => {
 
   /* ---------- Nährwerte: gleiche Rechnung wie im Worker (src/naehrwerte.js), damit Korrekturen sofort stimmen ---------- */
   const GEWICHT = { g: 1, kg: 1000 }, RAUM = { ml: 1, l: 1000, cl: 10, dl: 100, TL: 5, EL: 15 };
-  const mengeVon = q => { const t = String(q || '').replace(/^ca\.\s*/, '').split(/\s*[-–]\s*/).map(parseNum); return t.length && t.every(x => x > 0) ? t.reduce((a, b) => a + b, 0) / t.length : null; };
+  const mengeVon = q => { const t = ohneUngefaehr(q).split(/\s*[-–]\s*/).map(parseNum); return t.length && t.every(x => x > 0) ? t.reduce((a, b) => a + b, 0) / t.length : null; };
   const abstand = (a, b) => { let v = Array.from({ length: b.length + 1 }, (_, i) => i); for (let i = 1; i <= a.length; i++) { const n = [i]; for (let j = 1; j <= b.length; j++) n[j] = Math.min(v[j] + 1, n[j - 1] + 1, v[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); v = n; } return v[b.length]; };
   const woerter = t => norm(t).split(/[^a-z0-9]+/).filter(w => w.length > 2);
   const gleicheZutat = (a, b) => { const x = woerter(a), y = woerter(b); return !x.length || !y.length ? x.length === y.length : abstand(norm(a), norm(b)) <= (Math.min(norm(a).length, norm(b).length) > 5 ? 2 : 1) || (x.length !== y.length && (x.every(w => y.includes(w)) || y.every(w => x.includes(w)))); };
@@ -165,7 +165,7 @@ const KI = (() => {
   const hinweisNw = (p, e) => {
     const n = p.nw, x = [];
     if (n?.original.some(o => o.unsicher)) x.push('Nicht eindeutig in der Vorlage: ' + n.original.filter(o => o.unsicher).map(o => '„' + o.text + '“').join(', ') + '.');
-    if (n?.salzOffen && !e.je.g100.s) x.push('Salz bleibt leer, weil nach Geschmack gesalzen wird.');
+    if (n?.salzOffen && !e.je.g100.s) x.push('Salz bleibt leer, weil die Menge nicht genau angegeben ist.');
     if (n && !e.port) x.push('Für Werte je Portion oben die Menge eintragen.');
     if (!n) x.push('Zu diesem Rezept gibt es keine Nährwerte. Du kannst eigene eintragen.');
     return x.map(esc).join('<br>');

@@ -9,7 +9,7 @@ const ECHT_PATH = '/rezepte.json';
 const DATA_PATH = TEST ? '/rezepte-test.json' : ECHT_PATH;
 const PHOTO_DIR = TEST ? '/rezepte-test' : '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 69;
+const APP_VERSION = 70;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -481,7 +481,10 @@ const thumb = (r, cls = 'thumb') => {
 const UNIT = '(?:Pakete?|Pkt\\.?|Flaschen?|Köpfe|Kopf|Knollen?|Schalen?|Stiele?|Stängel|Rollen?|Riegel|Tafeln?|Spritzer|Schuss|Tropfen|Kugeln?|cm|kg|g|mg|l|ml|cl|dl|EL|TL|El|Tl|Msp\\.?|Prise[n]?|Stk\\.?|Stück|Bund|Dose[n]?|Pck\\.?|Päckchen|Packung(?:en)?|Tasse[n]?|Becher|Glas|Gläser|Zehe[n]?|Scheibe[n]?|Zweig(?:e)?|Handvoll|Tüte[n]?|Würfel|Blatt|Blätter|Stange[n]?|Liter|Ltr|L|Gramm|Kilo)';
 const FRAC = { '½': .5, '¼': .25, '¾': .75, '⅓': 1 / 3, '⅔': 2 / 3, '⅛': .125 };
 const NUM = '(?:\\d+\\s+\\d+/\\d+|\\d+/\\d+|\\d+(?:[.,]\\d+)?\\s*[½¼¾⅓⅔⅛]?|[½¼¾⅓⅔⅛])';
-const QTY_RE = new RegExp(`^(ca\\.\\s*)?(${NUM})(\\s*[-–]\\s*(${NUM}))?(\\s*${UNIT}\\b\\.?)?\\s*`);
+/* Wörter vor der Menge („knapp ¼ l“) bleiben stehen und stören das Umrechnen nicht */
+const UNGEFAEHR = '(?:ca\\.\\s*|(?:[Cc]a|[Cc]irca|[Kk]napp|[Gg]ut|[Ee]twa|[Uu]ngefähr|[Rr]und)\\s+)';
+const ohneUngefaehr = q => String(q || '').replace(new RegExp('^' + UNGEFAEHR), '');
+const QTY_RE = new RegExp(`^(${UNGEFAEHR})?(${NUM})(\\s*[-–]\\s*(${NUM}))?(\\s*${UNIT}\\b\\.?)?\\s*`);
 function parseNum(s) {
   s = s.trim();
   let m;
@@ -564,7 +567,7 @@ function ingSplit(text) { // Textzeile → { head } oder { q, u, n }
 function ingJoin({ head, q, u, n }) {
   if (head != null) return head.trim() ? head.trim() + ':' : '';
   q = (q || '').trim(); u = (u || '').trim(); n = (n || '').trim();
-  if (u && PLURAL[u]) { const v = parseNum((q.split(/[–-]/).pop() || '').replace(/^ca\.\s*/, '')); if (!isNaN(v) && v > 1) u = PLURAL[u]; }
+  if (u && PLURAL[u]) { const v = parseNum(ohneUngefaehr(q.split(/[–-]/).pop())); if (!isNaN(v) && v > 1) u = PLURAL[u]; }
   return [q, u, n].filter(Boolean).join(' ');
 }
 let ingMode = lsGet('ingMode', 'liste');
@@ -770,7 +773,8 @@ function stepIngs(r) {
   const out = r.steps.map(() => []);
   if (!r.steps.length) return out;
   // „Orangen- und Zitronenschalen“: der Wortanfang vor dem Bindestrich zählt als Anfang einer Zutat
-  const stepWords = r.steps.map(t => new Set([...(String(t).match(/[A-Za-zÄÖÜäöüßàâéèêîïôûç]{2,}/g) || []).map(STAMM),
+  const stepWords = r.steps.map(t => new Set([...(String(t).match(/[A-Za-zÄÖÜäöüßàâéèêîïôûç]{2,}/g) || []).filter(w => !/^ein$/i.test(w)).map(STAMM), // „ein“ ist kein Ei
+    
     ...(String(t).match(/[A-Za-zÄÖÜäöüß]{3,}(?=-\s)/g) || []).map(w => '-' + STAMM(w + 'x').slice(0, -1))]));
   const wortKeys = txt => (txt.match(/[A-ZÄÖÜ][A-Za-zÄÖÜäöüßàâéèêîïôûç-]+/g) || []).flatMap(w => w.split('-')).map(STAMM).filter(w => w.length >= 2 && !KEINE_ZUTAT.has(w));
   // Zwischenüberschriften („Vorteig:“, „Für die Füllung:“)
@@ -843,13 +847,14 @@ function stepIngs(r) {
       else if (anker > 0 && f.i < anker) { const j = f.such(anker).i; if (j >= 0) f.i = j; }
     });
   });
-  const rest = [];
+  const rest = [], ga = r.steps.findIndex((t, j) => !lager[j] && ALLE_ZUTATEN.test(t));
   items.forEach(({ n, head }, x) => {
     let i = funde[x].i;
+    // „die anderen Zutaten“ kneten, danach mit Eigelb bestreichen: das ganze Ei der Liste gehört in den Teig
+    if (ga >= 0 && i > ga && !funde[x].fest && funde[x].keys.includes('ei') && !stepWords[i].has('ei') && /bestr(e?i)ch|bepinsel/i.test(r.steps[i])) i = ga;
     if (!funde[x].fest && head === ersteGruppe && gAlle >= 0 && (i < 0 || i > gAlle)) i = gAlle;
     if (i >= 0) out[i].push(n); else rest.push(n);
   });
-  const ga = r.steps.findIndex((t, j) => !lager[j] && ALLE_ZUTATEN.test(t));
   if (ga >= 0) out[ga].push(...rest);
   // Reihenfolge wie in der Zutatenliste
   return out.map(l => l.sort((x, y) => x - y).map(n => r.ingredients[n]));
@@ -1116,8 +1121,8 @@ function noteHtml(text) { // Notiz: Zeilen „Name: Wert“ (ab 3 hintereinander
 }
 /* Nährwerte: r.nutrition = { g100: {kcal,e,f,kh,z,b,s,w}, port: {…}, gPort, src: { g100: {kcal:'o'|'b'|'s'|'h'}, port } }
    src = Herkunft (Original, berechnet, geschätzt, von Hand); fehlt bei älteren Rezepten */
-const nutZahl = (o, k) => !o || o[k] == null ? '' : k === 'kcal' ? Math.round(o[k]).toLocaleString('de-DE') + ' kcal' : String(k === 's' ? Math.round(o[k] * 100) / 100 : Math.round(o[k] * 10) / 10).replace('.', ',') + ' g';
-const nutZeilen = n => KI.WERTE.filter(([k]) => ['kcal', 'e', 'f', 'kh'].includes(k) || n.g100?.[k] != null || n.port?.[k] != null);
+const nutZahl = (o, k) => !o ? '' : o[k] == null ? (k === 's' ? 'unbekannt' : '') : k === 'kcal' ? Math.round(o[k]).toLocaleString('de-DE') + ' kcal' : String(k === 's' ? Math.round(o[k] * 100) / 100 : Math.round(o[k] * 10) / 10).replace('.', ',') + ' g';
+const nutZeilen = n => KI.WERTE.filter(([k]) => ['kcal', 'e', 'f', 'kh'].includes(k) || n.g100?.[k] != null || n.port?.[k] != null || (k === 's' && n.src && (n.g100?.w != null || n.port?.w != null))); // Salz ohne genaue Menge: „unbekannt“ statt stillschweigend weg
 function nutHerkunft(n, g) { // häufigste Herkunft steht im Kopf, Abweichungen an der Zahl
   const l = Object.values(n.src?.[g] || {}), haupt = l.sort((a, b) => l.filter(x => x === b).length - l.filter(x => x === a).length)[0] || '';
   return { haupt: KI.HERKUNFT[haupt] || '', bei: k => { const h = n.src?.[g]?.[k]; return h && h !== haupt ? KI.HERKUNFT[h] || '' : ''; } };
@@ -1378,7 +1383,7 @@ function vCats() {
 }
 
 /* Backrezepte (Backen, Brot …) sagen „backen“ statt „kochen“ */
-const istBacken = r => { const c = cat(r.cat); return /^(backen|brot|brotbacken)$/.test(r.cat || '') || !!(c && /back|brot|kuchen|gebäck|plätzchen|torte|keks/i.test(c.name || '')); };
+const istBacken = r => { const c = cat(r.cat); if (!c) return /(zopf|zöpfe|brote?|brötchen|kuchen|torten?|gebäck|plätzchen|kekse?|muffins?|stollen)(?![a-zäöüß])/i.test(r.name || ''); return /^(backen|brot|brotbacken)$/.test(r.cat || '') || !!(c && /back|brot|kuchen|gebäck|plätzchen|torte|keks/i.test(c.name || '')); };
 const wortKochen = r => istBacken(r) ? { jetzt: 'Jetzt backen', weiter: 'Weiterbacken', fertig: 'Fertig gebacken', zuletzt: 'Zuletzt gebacken' } : { jetzt: 'Jetzt kochen', weiter: 'Weiterkochen', fertig: 'Fertig gekocht', zuletzt: 'Zuletzt gekocht' };
 /* Kochen: Zutaten-Karte zum Abhaken, Zubereitung als Karteikarten (wischen links/rechts) */
 function vCook(id) {

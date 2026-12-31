@@ -98,6 +98,16 @@ const T = {
     await los(page); await pruef(page); await page.getByRole('button', { name: 'Verwerfen' }).click(); await page.getByText('Zum Bestätigen').waitFor(); await page.getByRole('button', { name: 'Verwerfen' }).click(); await page.getByText('Verworfen.').waitFor();
     await page.reload(); await page.waitForFunction(() => store.status === 'ok'); assert.equal(await page.locator('.kikarte').count(), 0); assert.equal(Object.keys(doc(d).recipes).length, 1); assert.ok(!d.schreib.some(([, p]) => /jpg/.test(p))); await ruhig(x);
   },
+  async 'Aus dem Gerätetest: „knapp ¼ l“, Ei im Teig, Backzeit ohne Kategorie, Salz unbekannt'() {
+    const x = await app(); const { page } = x;
+    const e = await page.evaluate(() => {
+      const r = { id: 'z', name: 'Hefezopf', cat: '', ingredients: ['500 g Mehl', 'knapp ¼ l Milch', '1 Ei', 'etwas Butter'], steps: ['Mehl und Milch mischen.', 'Jetzt die anderen Zutaten dazu geben und kneten.', 'Wie ein Zopf flechten und mit Eigelb bestreichen.'], nutrition: { g100: { kcal: 340, w: 27 }, src: { g100: { kcal: 's', w: 's' } } } };
+      const t = x => ingParts(x, 2);
+      return { milch: t('knapp ¼ l Milch'), butter: t('etwas Butter'), rund: ingJoin(ingSplit('knapp ¼ l Milch')), schritte: stepIngs(r), back: [r, { name: 'Brotsuppe' }, { name: 'Gulasch' }].map(istBacken), nw: naehrHtml(r) };
+    });
+    assert.deepEqual(e.milch, { qty: 'knapp 500 ml', rest: 'Milch' }); assert.equal(e.butter.qty, ''); assert.equal(e.rund, 'knapp ¼ l Milch');
+    assert.deepEqual(e.schritte, [['500 g Mehl', 'knapp ¼ l Milch'], ['1 Ei', 'etwas Butter'], []]); assert.deepEqual(e.back, [true, false, false]); assert.match(e.nw, /Salz<\/th><td>unbekannt/); await ruhig(x);
+  },
   async 'Offline: nichts senden, Entwurf bleibt, später übernehmen; Hochladefehler legt kein halbes Rezept an'() {
     const x = await app(); const { page, d, ctx } = x;
     await fotos(page); await ctx.setOffline(true); await los(page); await page.getByRole('heading', { name: 'Kein Internet' }).waitFor(); assert.deepEqual(d.ki, []); await ctx.setOffline(false);
