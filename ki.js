@@ -99,7 +99,7 @@ const KI = (() => {
   const zurueck = () => { S.fehler = null; newSrc = 'foto'; location.hash = '#/neu' + (S.kat ? '/' + encodeURIComponent(S.kat) : ''); };
 
   /* ---------- Ergebnis in die Prüfansicht übertragen ---------- */
-  const EINHEIT = [[/^person|^leute|^esser/i, 'Personen'], [/^portion/i, 'Portionen'], [/^st(ü|ue)ck|^stk/i, 'Stück'], [/^brötchen/i, 'Brötchen'], [/^brote?$/i, 'Brote'], [/^kuchen$/i, 'Kuchen'], [/^bleche?$/i, 'Bleche'], [/^gl(a|ä)s(er)?$/i, 'Gläser'], [/^flaschen?$/i, 'Flaschen']];
+  const EINHEIT = [[/^pers|^leute|^esser/i, 'Personen'], [/^portion/i, 'Portionen'], [/^st(ü|ue)ck|^stk/i, 'Stück'], [/^brötchen/i, 'Brötchen'], [/^brote?$/i, 'Brote'], [/^kuchen$/i, 'Kuchen'], [/^bleche?$/i, 'Bleche'], [/^gl(a|ä)s(er)?$/i, 'Gläser'], [/^flaschen?$/i, 'Flaschen']];
   const dp = (t, kopf) => kopf && !/:\s*$/.test(t) ? t + ':' : t;
   function uebertragen(r) {
     const zeile = (z, i) => ({ t: dp(z.text, z.kopf), alt: dp(z.text, z.kopf), nr: i + 1, grund: z.unsicher ? z.grund || 'Schlecht lesbar' : '', wahl: (z.vorschlaege || []).map(v => dp(v, z.kopf)).filter((v, j, a) => a.indexOf(v) === j), stelle: z.stelle || null });
