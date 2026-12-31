@@ -223,7 +223,8 @@ function computeView() { const d = ensureDoc(clone(store.base)); store.pending.f
 function persist() { lsSet('base', store.base); lsSet('rev', store.rev); lsSet('pending', store.pending); lsSet('lastSync', store.lastSync); }
 function commit(op, noRender) {
   op.at = op.at || new Date().toISOString();
-  store.pending.push(op); persist(); view = computeView(); if (!noRender) render(); scheduleSync();
+  const mit = op.t === 'setRecipe' && view.recipes[op.id] ? KI.nachziehen(view.recipes[op.id], op.patch) : {}; if (Object.keys(mit).length) op.patch = { ...op.patch, ...mit };
+  store.pending.push(op); persist(); view = computeView(); if (!noRender) render(); else if (mit.nutrition) nutFelder(op.id); scheduleSync();
 }
 
 /* ---------- Dropbox ---------- */
@@ -1162,6 +1163,8 @@ function naehrEdit(r) {
     <div class="card naehr naehredit"><table><thead><tr><th></th><th>je 100 g</th><th>je ${esc(pw.replace(/^Person$/, 'Portion'))}</th></tr></thead><tbody>${KI.WERTE.map(([k, lab, u]) => row(lab, k, u)).join('')}</tbody></table>
     ${r.nutrition ? '<button class="textbtn danger" data-act="nutDel">Nährwerte löschen</button>' : '<div class="hint">Leer lassen, wenn du keine Werte willst.</div>'}</div></section>`;
 }
+/* Neu gerechnete Werte gleich in den offenen Feldern zeigen, sonst gälten die alten dort als von Hand eingetragen */
+function nutFelder(id) { if (route().v === 'edit' && route().id === id) for (const inp of document.querySelectorAll('[data-nut]')) { const [g, k] = inp.dataset.nut.split('.'), x = view.recipes[id].nutrition?.[g]?.[k]; inp.value = x == null ? '' : String(x).replace('.', ','); } }
 /* Rezept als PDF: mit jsPDF (lib/) im Browser erzeugen und über das Teilen-Menü weitergeben
    (window.print() tut in der Home-Bildschirm-App auf dem iPhone nichts) */
 let jspdfLoad = null, pdfReady = null, pdfJsStarted = false;

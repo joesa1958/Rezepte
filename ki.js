@@ -160,7 +160,7 @@ const KI = (() => {
   const jeStueck = e => ['Personen', 'Portionen', 'Stück', 'Brötchen'].includes(e);
   function rechne(p) {
     const nw = p.nw, je = { g100: {}, portion: {} }, luecken = [], K = WERTE.map(x => x[0]), port = /^\d{1,2}$/.test(p.menge) && +p.menge > 0 ? +p.menge : null;
-    let gramm = null;
+    let gramm = null, zeile = null;
     if (nw) {
       const zeilen = [];
       p.zutaten.forEach((x, i) => {
@@ -179,6 +179,7 @@ const KI = (() => {
         if (g > 0 && g <= 20000) zeilen.push({ gramm: g, art: z ? z.art : 'angabe', je100: quelle.je100 });
         else luecken.push({ i, name: ingSplit(x.t).n || x.t, frage: !!quelle && gleich });
       });
+      zeile = zeilen[0] || null;
       if (zeilen.length && !luecken.length) {
         const roh = zeilen.reduce((s, z) => s + z.gramm, 0), weg = roh * nw.verlust / 100, sum = Object.fromEntries(K.map(k => [k, zeilen.reduce((s, z) => s + z.gramm * z.je100[k] / 100, 0)]));
         sum.w = Math.max(0, sum.w - weg); gramm = Math.round(roh - weg);
@@ -192,7 +193,7 @@ const KI = (() => {
       for (const o of klar) if (o.naehrwert !== 'kj' && o.bezug !== 'gesamt') je[o.bezug][o.naehrwert] = { wert: o.wert, h: 'o' };
     }
     for (const b of ['g100', 'portion']) for (const k of K) if (k in p.hand[b]) { if (p.hand[b][k] === null) delete je[b][k]; else je[b][k] = { wert: p.hand[b][k], h: 'h' }; }
-    return p.gesp ? mitBisher(p, { je, luecken, gramm, port }) : { je, luecken, gramm, port };
+    return p.gesp ? mitBisher(p, { je, luecken, gramm, port }) : { je, luecken, gramm, port, ...(p.einzeln ? { zeile } : {}) };
   }
   const salzOffen = p => !!p.nw?.salzOffen && !p.zutaten.some(x => x.neu?.gramm > 0 && /salz/i.test(x.t));
   /* Gespeichertes Rezept: Bisherige Werte gelten weiter, bis sich etwas ändert. Originale und eigene Werte bleiben immer stehen. */
@@ -248,7 +249,8 @@ const KI = (() => {
     v.st = ''; delete v.vorher;
   }
   /** Was übernommen wurde, mit Herkunft: steht später klein beim Rezept */
-  const protokoll = p => alleVor(p).filter(v => v.st === 'ja' && (v.stelle === 'nw' || (v.stelle === 'zeit' ? p.zeiten[v.zeitart].min === v.minuten : v.stelle === 'menge' ? p.menge + ' ' + p.einheit === v.text : (v.stelle === 'schritt' ? p.schritte : p.zutaten).some(x => x.vid === v.id && x.t.trim())))).map(v => ({ t: v.stelle === 'schritt' ? 'Schritt ' + v.zeile + ' geändert' : v.stelle === 'zeit' ? `${ZEITWORT[v.zeitart]}: ${v.minuten} Minuten` : v.stelle === 'nw' ? v.text : v.stelle === 'menge' ? 'Menge: ' + v.text : (p.zutaten.find(x => x.vid === v.id)?.t || v.text).trim(), h: v.herkunft, ...(v.bisher ? { vor: v.bisher } : {}) }));
+  const protokoll = p => alleVor(p).filter(v => v.st === 'ja' && (v.stelle === 'nw' || (v.stelle === 'zeit' ? p.zeiten[v.zeitart].min === v.minuten : v.stelle === 'menge' ? p.menge + ' ' + p.einheit === v.text : (v.stelle === 'schritt' ? p.schritte : p.zutaten).some(x => x.vid === v.id && x.t.trim())))).map(v => ({ t: v.stelle === 'schritt' ? 'Schritt ' + v.zeile + ' geändert' : v.stelle === 'zeit' ? `${ZEITWORT[v.zeitart]}: ${v.minuten} Minuten` : v.stelle === 'nw' ? v.text : v.stelle === 'menge' ? 'Menge: ' + v.text : (p.zutaten.find(x => x.vid === v.id)?.t || v.text).trim(), h: v.herkunft, ...(vonDir(p, v) ? { g: 1 } : {}), ...(v.bisher ? { vor: v.bisher } : {}) }));
+  const vonDir = (p, v) => v.g || (v.stelle !== 'nw' && v.stelle !== 'zeit' && (v.orig || v.text).trim() !== (v.stelle.startsWith('zutat') ? p.zutaten.find(x => x.vid === v.id)?.t || '' : v.text).trim());
   const komma = x => String(x).replace('.', ',');
   const portWort = e => 'je ' + (MENGE1[e] || e || 'Portion').replace(/^Person$/, 'Portion');
   const zelle = (e, b, k) => e.je[b][k];
@@ -289,6 +291,64 @@ const KI = (() => {
     return n;
   }
 
+  /* ---------- Nach dem Speichern: Nährwerte und „Mit KI ergänzt“ ziehen bei Änderungen mit, ohne KI ---------- */
+  /** Gewicht und Werte je Zutatenzeile, wie sie beim Speichern galten. null = nichts Gerechnetes da */
+  function basisAus(p, n) {
+    if (!p.nw || !gerechnet(n)) return null;
+    const zeilen = []; let ok = true;
+    p.zutaten.forEach(x => {
+      const t = x.t.trim(); if (!t || ingSplit(t).head) return;
+      const e = rechne({ ...p, gesp: false, zutaten: [x], einzeln: true }); if (e.luecken.length) ok = false;
+      zeilen.push(e.zeile ? { t, g: Math.round(e.zeile.gramm * 10) / 10, a: e.zeile.art, w: WERTE.map(([k]) => e.zeile.je100[k]) } : { t });
+    });
+    if (!ok || !zeilen.some(z => z.w)) return null;
+    const orig = p.st.konf === 'ja' ? [] : p.nw.original.map(({ naehrwert, wert, bezug }) => ({ naehrwert, wert, bezug }));
+    return { zeilen, verlust: p.nw.verlust, ...(orig.length ? { original: orig } : {}), ...(n.ohne ? { ohne: n.ohne } : {}) };
+  }
+  const gerechnet = n => ['g100', 'port'].some(b => Object.entries(n?.src?.[b] || {}).some(([k, h]) => (h === 'b' || h === 's') && n[b]?.[k] != null));
+  /** Neue Zeilen den alten zuordnen: erst gleicher Text, dann gleicher Name, dann ähnlicher Name. Ergebnis je neuer Zeile: Nummer der alten oder -1 */
+  function zuordnen(alt, neu) {
+    const z = neu.map(() => -1), frei = new Set(alt.keys()), name = t => norm(ingSplit(t).n || t);
+    for (const passt of [(a, b) => a === b, (a, b) => name(a) === name(b), (a, b) => gleicheZutat(name(a), name(b))]) neu.forEach((t, i) => { if (z[i] >= 0) return; for (const j of frei) if (passt(alt[j], t)) { z[i] = j; frei.delete(j); break; } });
+    return z;
+  }
+  /** Zusätzliche Felder zu einer Änderung im Bearbeiten. Originale und eigene Werte bleiben stehen. */
+  function nachziehen(r, patch) {
+    const neu = {}, da = f => f in patch, wert = f => da(f) ? patch[f] : r[f], zutaten = (wert('ingredients') || []).filter(t => t.trim());
+    if (!r || da('ki') || da('nutrition') || !['ingredients', 'serves', 'yieldUnit', 'times'].some(da)) return neu;
+    const nb = r.nwBasis;
+    if (nb && gerechnet(r.nutrition) && (da('ingredients') || da('serves') || da('yieldUnit'))) {
+      const l = zutaten.filter(t => !ingSplit(t).head), zu = zuordnen(nb.zeilen.map(z => z.t), l), fremd = [];
+      const zeilen = [], zs = [];
+      l.forEach((t, i) => { const b = nb.zeilen[zu[i]]; if (!b) { fremd.push(ingSplit(t).n || t); return; } if (!b.w) return; const g = gewicht(b.t, t, b.g); if (!(g > 0 && g <= 20000)) { fremd.push(ingSplit(t).n || t); return; } zeilen.push({ zeile: zs.length + 1, gramm: g, art: b.a, je100: Object.fromEntries(WERTE.map(([k], j) => [k, b.w[j]])) }); zs.push({ t, alt: t, nr: zs.length + 1 }); });
+      const serves = wert('serves'), p = { nw: { zeilen, fehlt: [], offen: [], original: nb.original || [], verlust: nb.verlust }, zutaten: zs, menge: String(serves || ''), einheit: wert('yieldUnit') || 'Personen', st: {}, hand: { g100: {}, portion: {} }, vor: [] };
+      const e = zeilen.length ? rechne(p) : null;
+      if (e) {
+        const n = clone(r.nutrition);
+        for (const [b, q] of [['g100', 'g100'], ['port', 'portion']]) {
+          if (b === 'port' && !n.port && serves && !r.serves) { n.port = {}; n.src.port = {}; for (const k in e.je[q]) if (k !== 's' || n.g100?.s != null) { n.port[k] = e.je[q][k].wert; n.src.port[k] = e.je[q][k].h; } }
+          else for (const k of Object.keys(n[b] || {})) if (['b', 's'].includes(n.src[b]?.[k])) { const c = e.je[q][k]; if (c) { n[b][k] = c.wert; n.src[b][k] = c.h; } else { delete n[b][k]; delete n.src[b][k]; } }
+          if (n[b] && !Object.keys(n[b]).length) { delete n[b]; delete n.src[b]; }
+        }
+        delete n.gPort; if (n.port && e.gramm && e.port && ['Stück', 'Brötchen', 'Brote'].includes(p.einheit)) n.gPort = Math.round(e.gramm / e.port);
+        const ohne = [...new Set([...(nb.ohne || []).filter(x => !l.some(t => gleicheZutat(norm(ingSplit(t).n || t), norm(x)))), ...fremd])]; if (ohne.length) n.ohne = ohne; else delete n.ohne;
+        if (n.g100 || n.port) { neu.nutrition = n; if (n.port) neu.nutritionBasis = { ingredients: zutaten, serves: serves || null }; }
+      }
+    }
+    if (r.ki?.liste?.length) {
+      const alt = (r.ingredients || []).filter(t => t.trim()), zu = da('ingredients') ? zuordnen(alt, zutaten) : [], um = (x, t) => t ? t === x.t ? x : { ...x, t, g: 1 } : null;
+      if (da('ingredients') && alt.length === zutaten.length) zu.forEach((j, i) => { if (j < 0 && !zu.includes(i)) zu[i] = i; }); // an derselben Stelle umbenannt
+      const liste = r.ki.liste.map(x => {
+        if (da('ingredients') && alt.includes(x.t)) return um(x, zutaten[zu.indexOf(alt.indexOf(x.t))]);
+        if ((da('serves') || da('yieldUnit')) && x.t === `Menge: ${r.serves} ${r.yieldUnit || 'Personen'}`) return um(x, wert('serves') ? `Menge: ${wert('serves')} ${wert('yieldUnit') || 'Personen'}` : '');
+        if (da('times')) for (const a of ZEITEN) if (x.t === `${ZEITWORT[a]}: ${r.times?.[a]} Minuten`) return um(x, patch.times?.[a] ? `${ZEITWORT[a]}: ${patch.times[a]} Minuten` : '');
+        return x;
+      }).filter(Boolean);
+      if (JSON.stringify(liste) !== JSON.stringify(r.ki.liste)) neu.ki = { ...r.ki, liste };
+    }
+    return neu;
+  }
+
   /* ---------- Übernehmen und Verwerfen ---------- */
   function rezeptAus(p) {
     const text = l => l.map(x => x.t.trim()).filter(Boolean), menge = /^\d{1,2}$/.test(p.menge) && +p.menge > 0 ? +p.menge : null, times = { ohneSumme: true }, orig = {};
@@ -299,12 +359,12 @@ const KI = (() => {
     const r = { name: p.name.trim(), cat: p.kat, kind: '', serves: menge, ingredients, steps: text(p.schritte), source: p.quelle.trim(), notes: [p.notizen.trim(), ...(fremd.length ? ['Nährwerte je Portion laut Vorlage: ' + fremd.join(', ')] : [])].filter(Boolean).join('\n') };
     if (menge) r.yieldUnit = p.einheit;
     if (Object.keys(times).length > 1) r.times = times;
-    if (nutrition) { r.nutrition = nutrition; if (nutrition.port) r.nutritionBasis = { ingredients, serves: menge }; }
+    if (nutrition) { r.nutrition = nutrition; if (nutrition.port) r.nutritionBasis = { ingredients, serves: menge }; const b = basisAus(p, nutrition); if (b) r.nwBasis = b; }
     const pl = p.vor ? protokoll(p) : []; if (pl.length) r.ki = { am: heute(), liste: pl };
     return r;
   }
   const heute = () => new Date().toLocaleDateString('sv-SE');
-  const FELDER = ['serves', 'yieldUnit', 'ingredients', 'steps', 'times', 'nutrition', 'nutritionBasis'];
+  const FELDER = ['serves', 'yieldUnit', 'ingredients', 'steps', 'times', 'nutrition', 'nutritionBasis', 'nwBasis'];
   /** Nur was sich wirklich geändert hat. Alles andere am Rezept bleibt unberührt, der alte Stand liegt in ki.vorher. */
   function aenderung(p, r) {
     const pl = protokoll(p), patch = {}, ja = s => p.vor.some(v => v.st === 'ja' && s.includes(v.stelle)); if (!pl.length) return null;
@@ -313,6 +373,7 @@ const KI = (() => {
     if (ja(['menge'])) { patch.serves = +p.menge; patch.yieldUnit = p.einheit; }
     if (ja(['zeit'])) { const t = patch.times = clone(r.times || {}); for (const v of p.vor) if (v.st === 'ja' && v.stelle === 'zeit') { t[v.zeitart] = p.zeiten[v.zeitart].min; if (t.orig) { delete t.orig[v.zeitart]; if (!Object.keys(t.orig).length) delete t.orig; } } }
     if (rechne(p).neu) { const n = naehrSpeichern(p); if (n) { patch.nutrition = n; if (n.port) patch.nutritionBasis = { ingredients: patch.ingredients || r.ingredients, serves: patch.serves || r.serves || null }; } }
+    const nb = basisAus(p, patch.nutrition || r.nutrition); if (nb) patch.nwBasis = nb;
     const vorher = Object.fromEntries(FELDER.filter(f => f in patch).map(f => [f, r[f] === undefined ? null : clone(r[f])]));
     patch.ki = { am: heute(), liste: [...pl, ...(r.ki?.liste || [])].slice(0, 40), vorher: { ...vorher, ki: r.ki ? { am: r.ki.am, liste: r.ki.liste } : null } };
     return patch;
@@ -429,7 +490,7 @@ const KI = (() => {
       const x = p.zeiten[t.dataset.kit], m = parseInt(t.value, 10); x.min = m > 0 ? Math.min(m, 20000) : null; x.orig = false; x.ok = true;
       const box = t.closest('.zweifel'); if (box) { box.classList.remove('zweifel'); box.removeAttribute('data-zweifel'); box.querySelectorAll('.wahl,p').forEach(y => y.remove()); }
       knopfText();
-    } else if (t.dataset.kiv) { const v = p.vor.find(x => x.id === t.dataset.kiv); if (v.stelle === 'zeit') { const m = parseInt(t.value, 10); v.minuten = m > 0 ? m : 0; } else { v.orig = v.orig || v.text; v.text = t.value; } }
+    } else if (t.dataset.kiv) { const v = p.vor.find(x => x.id === t.dataset.kiv); if (v.stelle === 'zeit') { const m = parseInt(t.value, 10); v.minuten = m > 0 ? m : 0; v.g = 1; } else { v.orig = v.orig || v.text; v.text = t.value; } }
     else return;
     if (S.weg) S.weg = false; merken();
   });
@@ -508,7 +569,7 @@ const KI = (() => {
   }
   /* Am gespeicherten Rezept: Knopf zum Prüfen und was früher ergänzt wurde */
   const amRezept = r => {
-    const k = r.ki, liste = k?.liste?.length ? gruppe('Mit KI ergänzt', `<div class="card kierg">${k.liste.map(x => `<div><b>${esc(x.t)}</b><small>${VART[x.h] || ''}${x.vor ? ', vorher: ' + esc(x.vor) : ''}</small></div>`).join('')}${k.vorher ? `${S.wieder === r.id ? '<span class="hint" style="color:var(--danger)">Auch spätere Änderungen an diesen Stellen gehen dabei verloren. Zum Bestätigen noch einmal tippen.</span>' : ''}<button class="textbtn" data-ki="wieder" data-id="${esc(r.id)}">${S.wieder === r.id ? 'Ja, zurückholen' : 'Stand vor der Prüfung zurückholen'}</button>` : ''}</div>`) : '';
+    const k = r.ki, liste = k?.liste?.length || k?.vorher ? gruppe('Mit KI ergänzt', `<div class="card kierg">${k.liste.map(x => `<div><b>${esc(x.t)}</b><small>${VART[x.h] || ''}${x.g ? ', von dir geändert' : ''}${x.vor ? ', vorher: ' + esc(x.vor) : ''}</small></div>`).join('')}${k.vorher ? `${S.wieder === r.id ? '<span class="hint" style="color:var(--danger)">Auch spätere Änderungen an diesen Stellen gehen dabei verloren. Zum Bestätigen noch einmal tippen.</span>' : ''}<button class="textbtn" data-ki="wieder" data-id="${esc(r.id)}">${S.wieder === r.id ? 'Ja, zurückholen' : 'Stand vor der Prüfung zurückholen'}</button>` : ''}</div>`) : '';
     return liste + (pruefbar(r) ? gruppe('Rezept prüfen', `<div class="card kiprf"><button class="secondary" data-ki="pruefen" data-id="${esc(r.id)}">Mit KI prüfen und ergänzen</button><p class="hint">Das Rezept geht dafür an Anthropic, ohne Fotos und ohne deine Notizen. Geändert wird nur, was du danach übernimmst.</p></div>`) : '');
   };
   function vPruef() {
@@ -583,5 +644,5 @@ const KI = (() => {
       + (an() && c && !neu ? gruppe('Kosten', `${zustand()}<div class="card">${link(CLOUDFLARE, 'Kostengrenze bei Cloudflare ändern')}${link(GUTHABEN, 'Guthaben bei Anthropic ansehen')}</div><p class="hint" style="margin:0">Das Restguthaben zeigt nur Anthropic an. Es wird nie automatisch aufgeladen.</p>`) : '');
   }
   const beschaeftigt = () => !!S.lauf || S.speichert || (route().v === 'new' && S.fotos.length > 0);
-  return { WERTE, HERKUNFT, an, name: () => S.fotos.length ? S.name : '', entwurf: () => !!S.p, laden, allesWeg, amRezept, ansicht, karte, neuHtml, neuKnopf, originale, einstellungen, beschaeftigt, laeuft: () => !!S.lauf, verlassen: () => { S.wieder = null; S.codeWeg = false; S.neuerCode = ''; S.weg = false; zu(); }, rechne, uebertragen, rezeptAus };
+  return { WERTE, HERKUNFT, an, name: () => S.fotos.length ? S.name : '', entwurf: () => !!S.p, laden, allesWeg, nachziehen, amRezept, ansicht, karte, neuHtml, neuKnopf, originale, einstellungen, beschaeftigt, laeuft: () => !!S.lauf, verlassen: () => { S.wieder = null; S.codeWeg = false; S.neuerCode = ''; S.weg = false; zu(); }, rechne, uebertragen, rezeptAus };
 })();

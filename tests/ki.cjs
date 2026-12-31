@@ -144,6 +144,28 @@ const T = {
     const [a, b, c] = await Promise.all([lauf(), lauf(450), lauf(0, 450)]); if (process.env.ZEIG) console.log(JSON.stringify([a, b], null, 1));
     assert.match(a.t, /^500 g/); assert.match(b.t, /^450 g/); assert.deepEqual(c, b); assert.ok(b.n.gPort < a.n.gPort && b.n.port.kcal < a.n.port.kcal && b.n.port.f < a.n.port.f && b.n.port.kh < a.n.port.kh);
   },
+  async 'Nach dem Speichern geändert: Nährwerte und „Mit KI ergänzt“ ziehen mit, Originale und eigene Werte bleiben'() {
+    const P = clon(PIE); P.naehrwerte.verlust = 15; P.naehrwerte.original = [{ naehrwert: 'e', wert: 9.9, bezug: 'g100', text: '9,9 g Eiweiß' }]; Object.assign(P.vorschlaege[0], { text: '500 g Mürbeteig (Boden und Deckel)', gramm: 500 });
+    const neu = async teig => { const x = await app({ antwort: [200, [{ phase: 'ki' }, { ergebnis: { rezept: P } }]] }), { page } = x, karte = t => page.locator('.vor', { hasText: t }), ja = async t => karte(t).getByRole('button', { name: 'Übernehmen' }).click();
+      await fotos(page); await los(page); await pruef(page); if (teig) await karte('Zutat fehlt: Teig').locator('textarea').fill(teig + ' g Mürbeteig (Boden und Deckel)'); for (const t of ['Menge fehlt', 'Zutat fehlt: Teig', 'Backzeit']) await ja(t);
+      await page.getByRole('button', { name: 'Übernehmen' }).last().click(); await page.locator('.rtitle').waitFor(); await gespeichert(page); return x; };
+    const rez = x => Object.values(doc(x.d).recipes).find(y => y.id !== 'alt');
+    const [x, y] = await Promise.all([neu(), neu(450)]), { page } = x, ziel = rez(y), feld = (s, v) => page.locator(s).fill(v).then(() => page.locator(s).blur()), stand = async () => { await gespeichert(page); return rez(x); };
+    let r = rez(x); assert.equal(r.nwBasis.zeilen.length, 9); assert.equal(r.nutrition.src.g100.e, 'o'); assert.notDeepEqual(r.nutrition, ziel.nutrition); assert.equal(ziel.ki.liste[0].g, 1); assert.equal(r.ki.liste[0].g, undefined);
+    await page.evaluate(id => { location.hash = '#/rezept/' + id + '/bearbeiten'; }, r.id); const q = page.locator('.ing-q').last(); await q.fill('450'); await q.blur(); r = await stand();
+    assert.equal(r.ingredients.at(-1), '450 g Mürbeteig (Boden und Deckel)'); assert.deepEqual(r.nutrition, ziel.nutrition); assert.equal(r.nutrition.gPort, 151); assert.deepEqual(r.ki.liste, ziel.ki.liste); assert.deepEqual(r.nutritionBasis, ziel.nutritionBasis);
+    assert.equal(await page.inputValue('[data-nut="port.kcal"]'), String(r.nutrition.port.kcal), 'offene Felder zeigen gleich die neuen Werte');
+    await feld('[data-nut="g100.f"]', '7,7'); r = await stand(); assert.deepEqual(Object.values(r.nutrition.src.g100).filter(h => h === 'h').length, 1);
+    await q.fill('300'); await q.blur(); r = await stand(); assert.equal(r.nutrition.g100.f, 7.7); assert.equal(r.nutrition.g100.e, 9.9); assert.ok(r.nutrition.port.f < ziel.nutrition.port.f); const vor = r.nutrition;
+    await page.locator('.ing-n').first().fill('Drachenfrucht'); await page.locator('.ing-n').first().blur(); r = await stand(); assert.deepEqual(r.nutrition.ohne, ['Drachenfrucht']); assert.equal(r.ki.liste.length, 3);
+    await page.locator('.ing-n').first().fill('Äpfel, in Scheiben (6 cups)'); await page.locator('.ing-n').first().blur(); assert.deepEqual((await stand()).nutrition, vor, 'zurückgenommen: wieder wie vorher');
+    await feld('#f-serves', '10'); r = await stand(); assert.ok(r.nutrition.port.kcal < vor.port.kcal); assert.deepEqual(r.nutrition.g100, vor.g100); assert.equal(r.ki.liste[1].t, 'Menge: 10 Stück');
+    await feld('[data-zeit="garen"]', '45'); r = await stand(); assert.equal(r.ki.liste[2].t, 'Koch- oder Backzeit: 45 Minuten');
+    await page.evaluate(id => { location.hash = '#/rezept/' + id; }, r.id); await page.locator('.kierg').scrollIntoViewIfNeeded(); assert.match(await page.innerText('.kierg'), /300 g Mürbeteig[\s\S]*von dir geändert/); await bild(page, '26-nachgezogen');
+    await page.evaluate(id => { location.hash = '#/rezept/' + id + '/bearbeiten'; }, r.id); await page.locator('[data-act="ingDel"]').last().click(); r = await stand(); assert.equal(r.ingredients.length, 8); assert.ok(!r.ki.liste.some(z => /Mürbeteig/.test(z.t))); assert.ok(r.nutrition.port.kcal < 300);
+    await page.getByRole('button', { name: 'Nährwerte löschen' }).click(); await page.locator('.ing-q').first().fill('800'); await page.locator('.ing-q').first().blur(); assert.equal((await stand()).nutrition, null, 'gelöscht bleibt gelöscht');
+    assert.equal(x.d.ki.length, 1, 'kein weiterer KI-Auftrag'); await ruhig(x); await ruhig(y);
+  },
   async 'Testversion: vor dem Verbinden angelegt, danach sind die echten Rezepte trotzdem als Kopie da'() {
     const x = await app(), { page, d } = x; d.box.delete('/rezepte-test.json');
     await page.evaluate(async () => { store.base = emptyDoc(); store.rev = null; store.pending = []; view = computeView(); commit({ t: 'setRecipe', id: 'neu1', patch: { name: 'Vorher angelegt', cat: 'backen' } }); await sync(); }); await gespeichert(page);

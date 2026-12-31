@@ -57,6 +57,7 @@ Mit Playwright und Chromium prüft `python tests/schritte.py` beide Ansichten. E
 - Beim KI-Import prüft die KI im selben Auftrag auf Lücken, Widersprüche und unplausible Angaben. Jeder Vorschlag zeigt seine Herkunft (aus der Zubereitung, berechnet, KI-Schätzung) und wird einzeln übernommen, geändert oder verworfen. Offene Vorschläge werden nicht gespeichert.
 - „Mit KI prüfen und ergänzen“ am gespeicherten Rezept. Geändert werden nur übernommene Stellen, der Stand vor der Prüfung lässt sich zurückholen. Notizen und Fotos gehen nicht an die KI.
 - Nach jeder Übernahme rechnet die App alle acht Nährwerte ohne weitere KI-Anfrage neu.
+- Auch nach dem Speichern ziehen Nährwerte und „Mit KI ergänzt“ bei Änderungen an Zutaten, Menge und Zeiten mit. Originalwerte und von Hand eingetragene Werte bleiben. Gilt für Rezepte, die ab V72 mit KI importiert oder geprüft wurden.
 - Fremde Maße beim neuen Import: „etwa 240 ml Milch (1 cup)“, damit GutEssen die Menge richtig liest.
 - Unter den Nährwerten steht, welche Zutaten ohne Menge nicht mitgerechnet sind.
 
