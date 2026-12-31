@@ -340,7 +340,7 @@ async function sync(manual) {
         if (!sent) {
           const remote = await dbxDownload();
           if (remote) { if (remote.rev !== store.rev) { store.base = ensureDoc(remote.data); store.rev = remote.rev; } }
-          else { if (store.rev) throw new Error('Datenbank vorübergehend nicht verfügbar.');
+          else { if (store.rev && !TEST) throw new Error('Datenbank vorübergehend nicht verfügbar.');
             if (TEST) { const echt = await dbxDownload(ECHT_PATH); if (echt) { store.base = ensureDoc(echt.data); view = computeView(); } }
             const up = await dbxUpload(computeView(), null); if (up.conflict) continue; store.base = computeView(); store.rev = up.rev; }
           break;
@@ -351,6 +351,7 @@ async function sync(manual) {
         const up = await dbxUpload(computeView(), store.rev);
         if (up.conflict) { // jemand anderes hat gespeichert: neu laden, eigene Änderungen darauf anwenden
           const remote = await dbxDownload();
+          if (!remote && TEST) { store.rev = null; continue; } // Testkopie wurde gelöscht: neu anlegen
           if (!remote) throw new Error('Datenbank fehlt. Lokale Änderungen bleiben erhalten.');
           // Einen parallelen Eingriff am gleichen Feld niemals still überschreiben.
           for (const op of store.pending) {

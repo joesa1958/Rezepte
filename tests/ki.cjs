@@ -19,6 +19,7 @@ async function app({ adr = TESTADR, ki = true, code = CODE, antwort, stand, date
     if (u.pathname === '/oauth2/token') return json({ access_token: 't', expires_in: 14400 });
     const arg = q.headers()['dropbox-api-arg'] ? JSON.parse(q.headers()['dropbox-api-arg']) : null;
     if (u.pathname === '/2/files/download') return d.box.has(arg.path) ? json(d.box.get(arg.path), 200, { 'Dropbox-API-Result': JSON.stringify({ rev: 'r' + rev }) }) : json('path/not_found', 409);
+    if (u.pathname === '/2/files/upload' && arg.mode?.['.tag'] === 'update' && !d.box.has(arg.path)) return json('path/conflict', 409);
     if (u.pathname === '/2/files/upload') { if (d.uploadKaputt && /\.jpg$/.test(arg.path)) return json({}, 500); d.schreib.push(['upload', arg.path]); d.box.set(arg.path, /json$/.test(arg.path) ? q.postData() : 'bild'); return json({ rev: 'r' + ++rev, path_display: arg.path }); }
     if (u.pathname.startsWith('/2/files/')) { const b = q.postDataJSON(), was = u.pathname.split('/').pop(); if (was === 'get_temporary_link') return json({ link: 'https://x.dl.dropboxusercontent.com/b.png' }); d.schreib.push([was, b.to_path || b.path]); return json({ metadata: { path_display: b.to_path || b.path } }); }
     if (u.hostname.endsWith('dropboxusercontent.com')) return r.fulfill({ body: fs.readFileSync(path.join(ROOT, 'icon-192.png')), contentType: 'image/png', headers: cors });
@@ -147,6 +148,14 @@ const T = {
     const x = await app(), { page, d } = x; d.box.delete('/rezepte-test.json');
     await page.evaluate(async () => { store.base = emptyDoc(); store.rev = null; store.pending = []; view = computeView(); commit({ t: 'setRecipe', id: 'neu1', patch: { name: 'Vorher angelegt', cat: 'backen' } }); await sync(); }); await gespeichert(page);
     assert.deepEqual(Object.keys(doc(d).recipes).sort(), ['alt', 'neu1']); assert.equal(d.box.get('/rezepte.json'), JSON.stringify(ALT)); await ruhig(x);
+  },
+  async 'Testversion: Testkopie wurde gelöscht, das Gerät kennt noch die alte; Neues bleibt, Kopie entsteht neu'() {
+    const x = await app(), { page, d } = x;
+    for (const neu of [true, false]) {
+      d.box.delete('/rezepte-test.json');
+      await page.evaluate(async neu => { store.rev = 'alt'; if (neu) commit({ t: 'setRecipe', id: 'neu1', patch: { name: 'Neu', cat: 'backen' } }); await sync(); }, neu); await gespeichert(page);
+      assert.ok(doc(d).recipes.alt); if (neu) assert.ok(doc(d).recipes.neu1); assert.equal(d.box.get('/rezepte.json'), JSON.stringify(ALT));
+    } await ruhig(x);
   },
   async 'Import mit Vorschlägen: Apple Pie, einzeln übernehmen, ändern, weglassen, rückgängig; Nährwerte rechnen ohne KI mit'() {
     const x = await app({ antwort: [200, [{ phase: 'ki' }, { ergebnis: { rezept: PIE } }]] }), { page, d } = x, karte = t => page.locator('.vor', { hasText: t }), kcal = b => page.inputValue(`[data-kin="${b}.kcal"]`);
