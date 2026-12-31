@@ -208,6 +208,12 @@ const KI = (() => {
     }
     return { ...e, je, roh: e.je, neu };
   }
+  const wieViele = n => { const z = WERTE.filter(([k]) => n.g100?.[k] != null || n.port?.[k] != null).length; return z < 8 ? 'nur ' + (['', 'ein', 'zwei', 'drei', 'vier', 'fünf', 'sechs', 'sieben'][z]) : 'acht'; };
+  /** Bisher und neu nebeneinander, schon vor dem Übernehmen */
+  function vergleich(p) {
+    const a = p.altNw, e = rechne({ ...p, gesp: false }), [b, q, kopf] = a?.port && Object.keys(e.je.portion).length ? ['port', 'portion', portWort(p.einheit)] : ['g100', 'g100', 'je 100 g'];
+    return a ? `<table class="vgl"><thead><tr><th>${esc(kopf)}</th><th>bisher</th><th>neu</th></tr></thead><tbody>${WERTE.map(([k, l, u]) => [l, a[b]?.[k], e.je[q][k]?.wert ?? (k === 's' ? 'unbekannt' : null), u]).filter(x => x[1] != null || x[2] != null).map(([l, x, y, u]) => `<tr><th>${l}</th>${[x, y].map(z => `<td>${z == null ? '–' : z === 'unbekannt' ? z : komma(z) + ' ' + u}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '';
+  }
   /* Vorschläge, die die App selbst ausrechnet, ohne KI */
   function eigene(p) {
     const l = [], e = p.gesp ? mitBisher(p, rechne({ ...p, gesp: false })) : null, roh = e ? e.roh : rechne({ ...p, st: { konf: 'ja' }, hand: { g100: {}, portion: {} } }).je, da = Object.keys(roh.g100).length > 0;
@@ -215,7 +221,7 @@ const KI = (() => {
       const ist = p.gesp ? (p.altNw?.src?.[z]?.kcal === 'o' ? p.altNw[z].kcal : null) : p.nw?.original.filter(o => o.bezug === b && o.wert > 0 && ['kcal', 'kj'].includes(o.naehrwert)).map(o => o.naehrwert === 'kj' ? Math.round(o.wert / 4.184) : o.wert)[0], soll = roh[b].kcal?.wert;
       if (ist > 0 && soll > 0 && (ist > soll * 1.4 || ist < soll / 1.4)) { l.push({ id: 'konf', stelle: 'nw', titel: 'Nährwerte passen nicht zu den Zutaten', grund: `In der Vorlage stehen ${komma(ist)} kcal ${b === 'g100' ? 'je 100 g' : portWort(p.einheit)}. Aus den Zutaten ergeben sich etwa ${komma(soll)} kcal.`, text: 'Werte aus den Zutaten nehmen', herkunft: roh[b].kcal.h === 'b' ? 'berechnet' : 'schaetzung', st: p.st.konf || '' }); break; }
     }
-    if (p.gesp && da && !p.altNw?.src) l.push({ id: 'nw', stelle: 'nw', titel: p.altNw ? 'Nährwerte neu berechnen?' : 'Nährwerte fehlen', grund: p.altNw ? 'Bei den bisherigen Werten steht nicht, woher sie kommen. Hast du sie selbst eingetragen, wähle „Weglassen“.' : 'Aus Zutaten und Mengen lassen sich alle acht Werte schätzen.', text: 'Alle acht Nährwerte aus den Zutaten', herkunft: Object.values(roh.g100).some(c => c.h === 's') ? 'schaetzung' : 'berechnet', st: p.st.nw || '' });
+    if (p.gesp && da && !p.altNw?.src) l.push({ id: 'nw', stelle: 'nw', titel: p.altNw ? 'Nährwerte neu berechnen?' : 'Nährwerte fehlen', grund: p.altNw ? `Bisher stehen im Rezept ${wieViele(p.altNw)} ungefähre Werte. Hier sind sie mit allen fehlenden neu aus den Zutaten geschätzt. Hast du die bisherigen selbst eingetragen, wähle „Weglassen“.` : 'Aus Zutaten und Mengen lassen sie sich schätzen.', text: 'Nährwerte aus den Zutaten', herkunft: Object.values(roh.g100).some(c => c.h === 's') ? 'schaetzung' : 'berechnet', st: p.st.nw || '' });
     return l;
   }
   const alleVor = p => [...(p.vor || []), ...(p.vor ? eigene(p) : [])];
@@ -550,10 +556,10 @@ const KI = (() => {
       const nurInfo = v.stelle === 'hinweis', wert = v.stelle === 'zeit' ? v.minuten + ' Minuten' : v.text;
       if (v.st) return `<div class="card vorfertig ${v.st}"><span>${v.st === 'ja' ? '✓ Übernommen: ' + esc(wert) : (nurInfo ? 'Gelesen: ' : 'Weggelassen: ') + esc(v.titel)}</span><button class="textbtn" data-ki="vorweg" data-v="${v.id}">Rückgängig</button></div>`;
       return `<div class="card vor" data-vor="${v.id}"><div class="vorkopf"><b>${esc(v.titel)}</b>${nurInfo ? '' : `<span class="art ${v.herkunft}">${VART[v.herkunft]}</span>`}</div><p>${esc(v.grund)}</p>${alt ? `<p class="alt">Bisher: ${esc(alt)}</p>` : ''}
-        ${nurInfo ? '' : v.stelle === 'nw' ? `<p><b>${esc(v.text)}</b></p>` : v.stelle === 'zeit' ? `<label class="min"><input data-kiv="${v.id}" inputmode="numeric" value="${v.minuten || ''}" aria-label="${esc(v.titel)}"> Minuten</label>` : `<textarea rows="1" data-kiv="${v.id}" aria-label="${esc(v.titel)}">${esc(v.text)}</textarea>`}
+        ${nurInfo ? '' : v.stelle === 'nw' ? `<p><b>${esc(v.text)}</b></p>${v.id === 'nw' ? vergleich(p) : ''}` : v.stelle === 'zeit' ? `<label class="min"><input data-kiv="${v.id}" inputmode="numeric" value="${v.minuten || ''}" aria-label="${esc(v.titel)}"> Minuten</label>` : `<textarea rows="1" data-kiv="${v.id}" aria-label="${esc(v.titel)}">${esc(v.text)}</textarea>`}
         <div class="vorwahl">${nurInfo ? '' : `<button class="primary" data-ki="vorja" data-v="${v.id}">Übernehmen</button>`}<button class="secondary" data-ki="vornein" data-v="${v.id}">${nurInfo ? 'Gelesen' : 'Weglassen'}</button></div></div>`;
     };
-    return gruppe(`Vorschläge der KI · ${n ? n + ' offen' : 'alle erledigt'}`, `${n ? '<p class="hint" style="margin:0">Nichts davon steht im Rezept, solange du es nicht übernimmst. Den Text im Feld kannst du vorher ändern.</p>' : ''}${l.map(karte).join('')}`);
+    return gruppe(`Vorschläge der KI · ${n ? n + ' offen' : 'alle erledigt'}`, `${p.vor.length ? '' : '<p class="hint" style="margin:0">Zutaten, Mengen, Zeiten und Zubereitung passen zusammen. Es geht nur um die Nährwerte.</p>'}${n ? '<p class="hint" style="margin:0">Nichts davon steht im Rezept, solange du es nicht übernimmst. Den Text im Feld kannst du vorher ändern.</p>' : ''}${l.map(karte).join('')}`);
   }
   const vorOffen = p => p.vor ? alleVor(p).filter(v => !v.st && v.stelle !== 'hinweis').length : 0;
   function vPruefGesp() {

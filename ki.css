@@ -111,3 +111,9 @@ button.kirow { font: inherit; width: 100%; text-align: left; border: 0; backgrou
 .festzeile:first-child { border-top: 0; } .festzeile > span:not(.art):not(.stepn) { flex: 1; min-width: 0; overflow-wrap: anywhere; } .festzeile.zwischen { font-weight: 700; color: var(--muted); }
 .kierg { padding: 12px 14px 4px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; } .kierg small { display: block; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; } .kierg .textbtn { font-size: 15px; }
 .kiprf { padding: 14px; display: flex; flex-direction: column; gap: 10px; } .kiprf .hint { margin: 0; }
+
+.vgl { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.vgl th { text-align: left; font-weight: 400; padding: 4px 0; }
+.vgl td, .vgl thead th + th { text-align: right; padding: 4px 0 4px 12px; white-space: nowrap; }
+.vgl thead th { font-size: 14px; }
+.vgl td:last-child { font-weight: 600; }
