@@ -52,16 +52,16 @@ Nur Backofen, Zeit und Thermomix werden eigens angezeigt. Die bisherige automati
 
 Mit Playwright und Chromium prüft `python tests/schritte.py` beide Ansichten. Eine lokale Rezeptdatei als optionales Argument ermöglicht zusätzlich die Prüfung aller gespeicherten Schritte ohne Dropbox-Zugriff.
 
-## V70 · Korrekturen aus dem Gerätetest (Testversion, nicht veröffentlicht)
+## V70 · Korrekturen aus dem Gerätetest (abgenommen und veröffentlicht am 31.12.2026)
 
 - „knapp“, „gut“, „etwa“, „circa“, „rund“ und „ungefähr“ vor einer Zahl gehören zur Menge und werden mit umgerechnet.
 - „die anderen Zutaten“ nimmt das Ei mit, wenn später nur mit Eigelb bestrichen wird. Das Wort „ein“ gilt nicht mehr als Ei.
 - Ohne Kategorie entscheidet der Name (Zopf, Brot, Kuchen …), ob „Backzeit“ und „Jetzt backen“ steht.
 - Salz ohne genaue Menge steht bei KI-Rezepten als „unbekannt“ in den Nährwerten.
 
-## V69 · KI-Import für Fotos und Handschrift (Testversion, nicht veröffentlicht)
+## V69 · KI-Import für Fotos und Handschrift (mit V70 veröffentlicht)
 
-- Rückfallstand ist V68, Zweig `sicherung-v68-20261231`. V69 liegt nur im Entwicklungszweig und auf der getrennten Testadresse.
+- Rückfallstand ist V68, Zweig `sicherung-v68-20261231`. Der KI-Dienst nimmt nur Anfragen von der in `ERLAUBTE_HERKUNFT` eingetragenen Adresse an.
 - `ki.js` und `ki.css` enthalten den KI-Import. In `app.js` stehen nur die Anschlüsse. Ohne den Schalter „Rezepte mit KI auslesen“ gibt es keine Verbindung zum KI-Dienst und „Neues Rezept“ sieht aus wie bisher.
 - An der Adresse `rezepte-test.…` arbeitet die App mit einer Kopie (`/rezepte-test.json`, `/rezepte-test/`). Schreiben und Löschen außerhalb davon ist gesperrt.
 - „Neues Rezept“ behält Getipptes, wenn der Abgleich im Hintergrund neu zeichnet.
