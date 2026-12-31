@@ -9,7 +9,7 @@ const ECHT_PATH = '/rezepte.json';
 const DATA_PATH = TEST ? '/rezepte-test.json' : ECHT_PATH;
 const PHOTO_DIR = TEST ? '/rezepte-test' : '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 71;
+const APP_VERSION = 72;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -504,7 +504,13 @@ function fmtNum(x) {
   return (w ? w : '') + fr[1];
 }
 /* Zutat zerlegen: Menge (umgerechnet), Einheit, Rest. Zeilen mit Doppelpunkt am Ende sind Zwischenüberschriften. */
-function ingParts(text, k = 1) {
+const FREMD_KLAMMER = new RegExp(`\\((${NUM})(?:\\s*[-–]\\s*(${NUM}))? (cups?|sticks?|fl oz|oz|ounces?|lbs?|pounds?|pints?|quarts?)\\)`);
+function ingParts(text, k = 1) { // „etwa 150 g Zucker (¾ cup)“: das Originalmaß in der Klammer wächst mit
+  const p = ingTeile(text, k);
+  if (k !== 1 && p.rest) p.rest = p.rest.replace(FREMD_KLAMMER, (x, a, b, u) => `(${fmtNum(parseNum(a) * k)}${b ? '–' + fmtNum(parseNum(b) * k) : ''} ${u})`);
+  return p;
+}
+function ingTeile(text, k) {
   const t = String(text || '').trim();
   if (/:\s*$/.test(t) && t.length < 60) return { head: t.replace(/:\s*$/, '') };
   const m = t.match(QTY_RE);
@@ -1133,11 +1139,15 @@ function nutHerkunft(n, g) { // häufigste Herkunft steht im Kopf, Abweichungen 
   const l = Object.values(n.src?.[g] || {}), haupt = l.sort((a, b) => l.filter(x => x === b).length - l.filter(x => x === a).length)[0] || '';
   return { haupt: KI.HERKUNFT[haupt] || '', bei: k => { const h = n.src?.[g]?.[k]; return h && h !== haupt ? KI.HERKUNFT[h] || '' : ''; } };
 }
+/* n.ohne = Zutaten, die nur in der Zubereitung stehen und deshalb nicht mitgerechnet sind. Gilt nur, solange noch gerechnete Werte da sind */
+const zuWenigText = l => `Die Werte sind möglicherweise zu niedrig. Nicht mitgerechnet: ${l.join(', ')}.`;
+const ohneWerte = n => n?.ohne?.length && ['g100', 'port'].some(g => Object.entries(n.src?.[g] || {}).some(([k, h]) => (h === 'b' || h === 's') && n[g]?.[k] != null)) ? zuWenigText(n.ohne) : '';
+const zuWenig = n => { const t = ohneWerte(n); return t ? `<span class="zuwenig">${esc(t)}</span>` : ''; };
 function naehrHtml(r) {
   const n = r.nutrition; if (!n || !(n.g100 || n.port)) return '';
   const pw = n.port ? ('je ' + (MENGE1[r.yieldUnit || 'Personen'] || r.yieldUnit || 'Portion').replace(/^Person$/, 'Portion') + (n.gPort ? ` (${n.gPort.toLocaleString('de-DE')} g)` : '')) : '';
   const sp = [['g100', 'je 100 g'], ['port', pw]].filter(([g]) => n[g]).map(([g, t]) => [g, t, nutHerkunft(n, g)]);
-  return `<section class="group"><div class="grouphead"><span class="grouptitle">Nährwerte</span></div><div class="card naehr"><table><thead><tr><th></th>${sp.map(([, t, h]) => `<th>${esc(t)}${h.haupt ? `<small>${h.haupt}</small>` : ''}</th>`).join('')}</tr></thead><tbody>${nutZeilen(n).map(([k, lab]) => `<tr><th>${lab}</th>${sp.map(([g, , h]) => `<td>${nutZahl(n[g], k)}${h.bei(k) && n[g][k] != null ? `<small>${h.bei(k)}</small>` : ''}</td>`).join('')}</tr>`).join('')}</tbody></table><div class="hint">${n.src ? '' : 'Ungefähre Werte. '}Ändern oder löschen im Bearbeiten (Stift).</div></div></section>`;
+  return `<section class="group"><div class="grouphead"><span class="grouptitle">Nährwerte</span></div><div class="card naehr"><table><thead><tr><th></th>${sp.map(([, t, h]) => `<th>${esc(t)}${h.haupt ? `<small>${h.haupt}</small>` : ''}</th>`).join('')}</tr></thead><tbody>${nutZeilen(n).map(([k, lab]) => `<tr><th>${lab}</th>${sp.map(([g, , h]) => `<td>${nutZahl(n[g], k)}${h.bei(k) && n[g][k] != null ? `<small>${h.bei(k)}</small>` : ''}</td>`).join('')}</tr>`).join('')}</tbody></table><div class="hint">${n.src ? '' : 'Ungefähre Werte. '}${zuWenig(n)}Ändern oder löschen im Bearbeiten (Stift).</div></div></section>`;
 }
 /* Nährwerte im Bearbeiten: selbst eintragen/ändern (z. B. aus FDDB) oder löschen */
 function naehrEdit(r) {
@@ -1209,6 +1219,7 @@ async function recipePdf(id) {
     });
     const quellen = [['je 100 g', 'g100'], [pw, 'port']].filter(([, g]) => nw[g] && hk[g].haupt).map(([t, g]) => { const ab = nutZeilen(nw).filter(([k]) => hk[g].bei(k) && nw[g][k] != null).map(([k, lab]) => lab + ' ' + hk[g].bei(k)); return `${t}: ${hk[g].haupt}${ab.length ? ' (* ' + ab.join(', ') + ')' : ''}`; });
     if (quellen.length) text(quellen.join('. ') + '.', L, W, 8.5, 'normal', [110, 110, 100]);
+    if (ohneWerte(nw)) text(ohneWerte(nw), L, W, 8.5, 'normal', [110, 110, 100]);
   }
   if (r.notes) { kopf(note ? 'Notiz' : 'Notizen'); text(r.notes, L, W, 10.5); }
   const name = (r.name || 'Rezept').replace(/[\\/:*?"<>|]+/g, ' ').trim() + '.pdf';
@@ -1279,7 +1290,7 @@ function vRecipe(id) {
       ${!note ? shopHtml(r) : ''}
       ${steps.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">Zubereitung</span></div>
         ${preheatHtml(steps, phWhen(preheat(steps)))}<ol class="card steplist">${((gl, si) => steps.map((s, i) => { const g = gl[i]; return `<li class="${g ? 'garstep' : ''}"><span class="stepn">${i + 1}</span><span class="stepbody">${stepMarks(g, s)}${stepIngHtml(si[i], k)}<span class="steptext">${linkify(s)}</span></span></li>`; }).join(''))(garList(steps), stepIngs(r))}</ol></section>` : ''}
-      ${!note ? naehrHtml(r) : ''}
+      ${!note ? naehrHtml(r) + KI.amRezept(r) : ''}
       ${!note && r.notes ? `<section class="group"><div class="grouphead"><span class="grouptitle">Notizen</span></div><div class="card"><div class="para notes">${linkify(r.notes)}</div></div></section>` : ''}
       ${KI.originale(r)}
       ${r.pdf && !note ? `<section class="group"><div class="grouphead"><span class="grouptitle">Original</span></div>${pdfCard(r)}</section>` : ''}

@@ -90,3 +90,24 @@ button.kirow { font: inherit; width: 100%; text-align: left; border: 0; backgrou
 .kiwarn { background: #FFF3D1; border-color: #E5BE55; }
 .kiwarn .para { color: #4E3700; }
 @media (prefers-reduced-motion: reduce) { .ki .lauf li.jetzt i { animation: none; } }
+.zuwenig { display: block; margin-bottom: 6px; color: #664600; font-weight: 600; }
+
+/* Prüfung mit Vorschlägen */
+.vor { background: #FFF9E8; border-color: #E5BE55; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.vor p { margin: 0; font-size: 15px; line-height: 1.4; color: #4E3700; }
+.vor .alt { color: var(--muted); overflow-wrap: anywhere; }
+.vorkopf { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.vorkopf b { min-width: 0; overflow-wrap: anywhere; }
+.vor textarea, .vor input { font: inherit; font-weight: 600; color: var(--ink); border: 1.5px solid #C9B27A; border-radius: 10px; background: #fff; padding: 10px 12px; width: 100%; resize: none; overflow: hidden; }
+.vor .min { display: flex; align-items: center; gap: 8px; } .vor .min input { width: 96px; }
+.vorwahl { display: grid; grid-template-columns: 1.4fr 1fr; gap: 8px; } .vorwahl > :only-child { grid-column: 1 / -1; }
+.vorwahl .primary, .vorwahl .secondary { min-height: 46px; border-radius: 12px; font-size: 16px; padding: 0 8px; }
+.vorfertig { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px 14px; font-size: 15px; color: var(--muted); }
+.vorfertig.ja { color: #1F5640; } .vorfertig span { min-width: 0; overflow-wrap: anywhere; } .vorfertig .textbtn { font-size: 15px; flex: none; }
+.art { flex: none; font-size: 12px; font-weight: 600; border-radius: 8px; padding: 3px 8px; background: #FFE3B0; color: #5C3D00; }
+.art.zubereitung { background: #DCE7F0; color: #183D57; } .art.berechnet { background: #E4E0F3; color: #3D3370; } .art.neu { background: #DCEFE6; color: #1F5640; }
+#p-vor .group { gap: 10px; } #p-vor:empty { display: none; }
+.festzeile { display: flex; align-items: flex-start; gap: 10px; padding: 11px 14px; border-top: 1px solid var(--line2); line-height: 1.3; }
+.festzeile:first-child { border-top: 0; } .festzeile > span:not(.art):not(.stepn) { flex: 1; min-width: 0; overflow-wrap: anywhere; } .festzeile.zwischen { font-weight: 700; color: var(--muted); }
+.kierg { padding: 12px 14px 4px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; } .kierg small { display: block; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; } .kierg .textbtn { font-size: 15px; }
+.kiprf { padding: 14px; display: flex; flex-direction: column; gap: 10px; } .kiprf .hint { margin: 0; }

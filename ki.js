@@ -8,7 +8,7 @@ const KI = (() => {
   const WERTE = [['kcal', 'Energie', 'kcal'], ['e', 'Eiweiß', 'g'], ['f', 'Fett', 'g'], ['kh', 'Kohlenhydrate', 'g'], ['z', 'davon Zucker', 'g'], ['b', 'Ballaststoffe', 'g'], ['s', 'Salz', 'g'], ['w', 'Wasser', 'g']];
   const HERKUNFT = { o: 'aus der Vorlage', b: 'berechnet', s: 'geschätzt', h: 'von Hand' };
   const ZEITEN = ['arbeit', 'garen', 'ruhe', 'gesamt'];
-  const S = { fotos: [], name: '', kat: '', lauf: null, fehler: null, p: null, orig: true, ort: null, weg: false, del: null, speichert: false, stand: null, standAt: 0, laedt: false, neuerCode: '', zeigCode: false, codeWeg: false };
+  const S = { fotos: [], name: '', kat: '', lauf: null, fehler: null, p: null, orig: true, ort: null, weg: false, del: null, speichert: false, stand: null, standAt: 0, laedt: false, neuerCode: '', zeigCode: false, codeWeg: false, pruefId: null };
 
   /* ---------- Einstellungen dieses Geräts ---------- */
   const an = () => lsGet('kiAn', false) === true;
@@ -34,7 +34,7 @@ const KI = (() => {
   async function laden() {
     try { const e = await db('readonly', s => s.get('entwurf')); if (e && e.p && !S.p && !S.lauf) { S.p = e.p; S.fotos = (e.fotos || []).map(foto); } } catch (e) {}
   }
-  function leeren() { S.fotos.forEach(f => URL.revokeObjectURL(f.url)); Object.assign(S, { fotos: [], name: '', kat: '', p: null, fehler: null, ort: null, weg: false, del: null, orig: true }); }
+  function leeren() { S.fotos.forEach(f => URL.revokeObjectURL(f.url)); Object.assign(S, { fotos: [], name: '', kat: '', p: null, fehler: null, ort: null, weg: false, del: null, orig: true, pruefId: null }); }
   async function allesWeg() { S.lauf?.stop.abort(); S.lauf = null; leeren(); S.stand = null; S.neuerCode = ''; lsDel('kiCode'); lsDel('kiAn'); await entwurfWeg(); }
 
   /* ---------- Fotos ---------- */
@@ -55,22 +55,40 @@ const KI = (() => {
   const base64 = buf => { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return btoa(s); };
 
   /* ---------- Auftrag ---------- */
-  const SCHRITTE = ['Fotos vorbereiten', 'Sicher senden', 'Zutaten und Schritte lesen'];
+  const SCHRITTE = ['Fotos vorbereiten', 'Sicher senden', 'Lesen und auf Lücken prüfen'];
   function neuMerken() { const n = $('#n-name'), k = $('#n-cat'); if (n) S.name = n.value.trim(); if (k) S.kat = k.value; }
+  /* Gespeichertes Rezept prüfen: hinaus gehen nur diese Angaben, keine Fotos und keine Notizen */
+  const pruefDaten = r => {
+    const l = a => (a || []).map(t => String(t).trim()).filter(Boolean), z = r.times || {}, n = r.nutrition || {}, W = Object.fromEntries(WERTE.map(([k, lab, u]) => [k, [lab, u]]));
+    const nw = (g, t) => n[g] ? t + ': ' + Object.entries(n[g]).filter(([k, v]) => W[k] && v != null).map(([k, v]) => `${W[k][0]} ${komma(v)} ${W[k][1]}`).join(', ') : '';
+    return { name: r.name || '', menge: r.serves ? r.serves + ' ' + (r.yieldUnit || 'Personen') : '', zutaten: l(r.ingredients), schritte: l(r.steps),
+      zeiten: [['arbeit', 'Arbeitszeit'], ['garen', 'Koch- oder Backzeit'], ['ruhe', 'Ruhezeit']].filter(([k]) => z[k] > 0).map(([k, t]) => `${t} ${z[k]} Minuten`).join(', '), naehrwerte: [nw('g100', 'je 100 g'), nw('port', portWort(r.yieldUnit || 'Personen'))].filter(Boolean).join('; ') };
+  };
+  const stand = r => JSON.stringify([r.ingredients || [], r.steps || [], r.serves || null, r.yieldUnit || '', r.times || null, r.nutrition || null]);
+  const pruefbar = r => an() && (r.ingredients || []).some(t => t.trim()) && (r.steps || []).some(t => t.trim());
+  async function pruefen(id) {
+    if (S.lauf || S.speichert) return;
+    if (S.p) { toast('Bitte zuerst das offene Rezept fertig prüfen'); location.hash = '#/ki'; return; }
+    if (S.fotos.length) leeren(); // ein angefangener Foto-Import wird dafür verworfen
+    S.pruefId = id; starten();
+  }
   async function starten() {
     if (S.lauf || S.p) return;
-    neuMerken();
-    if (!S.fotos.length) { toast('Bitte zuerst ein Foto wählen'); return; }
+    const alt = S.pruefId ? view.recipes[S.pruefId] : null;
+    if (S.pruefId && !alt) { S.pruefId = null; location.hash = '#/'; return; }
+    if (!alt) { neuMerken(); if (!S.fotos.length) { toast('Bitte zuerst ein Foto wählen'); return; } }
     S.fehler = null;
     const ende = f => { S.fehler = f; };
     if (!code()) ende({ code: 'codefehlt' }); else if (navigator.onLine === false) ende({ code: 'offline' });
     if (S.fehler) { zeige(); return; }
-    const lauf = S.lauf = { schritt: 0, stop: new AbortController(), abbruch: false };
+    const lauf = S.lauf = { schritt: 0, stop: new AbortController(), abbruch: false, pruef: !!alt };
     zeige();
     let antwort = null, uhr = null;
     const wach = () => { clearTimeout(uhr); uhr = setTimeout(() => lauf.stop.abort(), STILLE); };
     try {
-      const body = JSON.stringify({ id: crypto.randomUUID(), bilder: S.fotos.map(f => base64(f.daten)) });
+      const body = JSON.stringify({ id: crypto.randomUUID(), ...(alt ? { modus: 'gespeichert', rezept: pruefDaten(alt) } : { modus: 'import', bilder: S.fotos.map(f => base64(f.daten)) }) });
+      const vorher = alt && stand(alt);
+      if (alt) lauf.stand = vorher;
       await new Promise(r => setTimeout(r, 50)); // erst zeichnen, „Abbrechen“ soll hier noch greifen
       if (lauf.abbruch) return;
       lauf.schritt = 1; if (inKi()) render(); wach();
@@ -83,12 +101,15 @@ const KI = (() => {
     finally { clearTimeout(uhr); if (S.lauf === lauf) S.lauf = null; }
     if (lauf.abbruch) return;
     S.stand = null; // Verbrauch beim nächsten Öffnen der Einstellungen neu holen
-    const rez = antwort?.ergebnis?.rezept;
-    if (rez && (rez.zutaten?.length || rez.schritte?.length)) {
+    const rez = antwort?.ergebnis?.rezept, pr = antwort?.ergebnis?.pruefung;
+    if (alt && pr) {
+      if (!view.recipes[alt.id] || stand(view.recipes[alt.id]) !== lauf.stand) S.fehler = { code: 'geaendert', kosten: true };
+      else { S.p = ausGespeichert(view.recipes[alt.id], pr, lauf.stand); S.orig = false; S.weg = false; S.pruefId = null; await sichern().catch(() => {}); }
+    } else if (!alt && rez && (rez.zutaten?.length || rez.schritte?.length)) {
       S.p = uebertragen(rez); S.orig = true; S.ort = null; S.weg = false; S.del = null;
       try { await sichern(); } catch (e) { toast('Bitte gleich prüfen: Der Entwurf konnte nicht zwischengespeichert werden'); }
     } else S.fehler = rez ? { code: 'kein_rezept', kosten: true } : { code: antwort?.fehler || 'abbruch', kosten: !antwort || antwort.kostenMoeglich === true };
-    if (inKi()) { render(); window.scrollTo(0, 0); } else { if (!typing()) render(); toast(S.p ? 'Rezept gelesen. Bitte noch prüfen.' : 'Das Auslesen hat nicht geklappt'); }
+    if (inKi()) { render(); window.scrollTo(0, 0); } else { if (!typing()) render(); toast(S.p ? (alt ? 'Prüfung fertig' : 'Rezept gelesen. Bitte noch prüfen.') : alt ? 'Die Prüfung hat nicht geklappt' : 'Das Auslesen hat nicht geklappt'); }
   }
   function abbrechen() {
     const l = S.lauf; if (!l) return;
@@ -96,7 +117,7 @@ const KI = (() => {
     toast(l.schritt ? 'Abgebrochen. Der Auftrag kann trotzdem etwas gekostet haben.' : 'Abgebrochen. Es wurde nichts gesendet.');
   }
   const zeige = () => { if (inKi()) { render(); window.scrollTo(0, 0); } else location.hash = '#/ki'; };
-  const zurueck = () => { S.fehler = null; newSrc = 'foto'; location.hash = '#/neu' + (S.kat ? '/' + encodeURIComponent(S.kat) : ''); };
+  const zurueck = () => { S.fehler = null; if (S.pruefId) { const id = S.pruefId; S.pruefId = null; location.hash = '#/rezept/' + encodeURIComponent(id); return; } newSrc = 'foto'; location.hash = '#/neu' + (S.kat ? '/' + encodeURIComponent(S.kat) : ''); };
 
   /* ---------- Ergebnis in die Prüfansicht übertragen ---------- */
   const EINHEIT = [[/^pers|^leute|^esser/i, 'Personen'], [/^portion/i, 'Portionen'], [/^st(ü|ue)ck|^stk/i, 'Stück'], [/^brötchen/i, 'Brötchen'], [/^brote?$/i, 'Brote'], [/^kuchen$/i, 'Kuchen'], [/^bleche?$/i, 'Bleche'], [/^gl(a|ä)s(er)?$/i, 'Gläser'], [/^flaschen?$/i, 'Flaschen']];
@@ -107,7 +128,15 @@ const KI = (() => {
     const passt = zahl && !!eh;
     const zeiten = Object.fromEntries(ZEITEN.map(a => { const z = (r.zeiten || {})[a]; return [a, z ? { min: z.minuten, vorlage: z.text, orig: !z.unsicher, grund: z.unsicher ? z.grund || 'Bitte prüfen' : '', wahl: z.auswahl || [] } : { min: null, vorlage: '', orig: false, grund: '', wahl: [] }]; }));
     return { id: uid(), sprache: r.sprache || '', name: S.name || r.name || '', kat: S.kat, menge: passt ? r.menge : '', einheit: eh || 'Personen', mengeVorlage: passt ? '' : roh, quelle: r.quelle || '', zeiten,
-      notizen: [...(r.hinweise || []), ...(roh && !passt ? ['Menge laut Vorlage: ' + roh] : [])].join('\n'), zutaten: r.zutaten.map(zeile), schritte: r.schritte.map(zeile), nw: r.naehrwerte || null, hand: { g100: {}, portion: {} }, hoch: [] };
+      notizen: [...(r.hinweise || []), ...(roh && !passt ? ['Menge laut Vorlage: ' + roh] : [])].join('\n'), zutaten: r.zutaten.map(zeile), schritte: r.schritte.map(zeile), nw: r.naehrwerte || null, vor: r.vorschlaege ? vorAus(r.vorschlaege) : null, st: {}, hand: { g100: {}, portion: {} }, hoch: [] };
+  }
+  const ZEITWORT = { arbeit: 'Arbeitszeit', garen: 'Koch- oder Backzeit', ruhe: 'Ruhezeit' };
+  const vorAus = l => (l || []).map((v, i) => ({ ...v, id: 'v' + i, st: '' }));
+  /** Gespeichertes Rezept als Prüfentwurf. Die Zeilen bleiben Zeichen für Zeichen, wie sie sind. */
+  function ausGespeichert(r, e, st) {
+    let nr = 0; const zeilen = l => { nr = 0; return (l || []).map(t => ({ t, alt: t, nr: t.trim() ? ++nr : 0, grund: '', wahl: [], stelle: null })); }, z = r.times || {};
+    return { id: r.id, gesp: st, name: r.name || '', menge: r.serves ? String(r.serves) : '', einheit: r.yieldUnit || 'Personen', zutaten: zeilen(r.ingredients), schritte: zeilen(r.steps),
+      zeiten: Object.fromEntries(ZEITEN.map(a => [a, { min: z[a] || null, vorlage: '', orig: false, grund: '', wahl: [] }])), nw: e.naehrwerte || null, altNw: r.nutrition ? clone(r.nutrition) : null, vor: vorAus(e.vorschlaege), st: {}, hand: { g100: {}, portion: {} }, hoch: [] };
   }
   const unklar = x => !!x.grund && !x.ok;
   const offen = () => S.p ? [...S.p.zutaten, ...S.p.schritte, ...ZEITEN.map(a => S.p.zeiten[a])].filter(unklar).length : 0;
@@ -136,6 +165,13 @@ const KI = (() => {
       const zeilen = [];
       p.zutaten.forEach((x, i) => {
         if (!x.t.trim() || x.egal || ingSplit(x.t).head) return;
+        if (x.neu) { // übernommener Vorschlag: Gewicht und Werte kamen schon mit
+          const n = x.neu, gl = x.t === n.t || gleicheZutat(ingSplit(n.t).n || '', ingSplit(x.t).n || '');
+          if (!n.gramm && gl) return;
+          const g = gl && n.je100 ? x.g || gewicht(n.t, x.t, n.gramm) : null;
+          if (g > 0 && g <= 20000) zeilen.push({ gramm: g, art: 'schaetzung', je100: n.je100 }); else luecken.push({ i, name: ingSplit(x.t).n || x.t, frage: gl && !!n.je100 });
+          return;
+        }
         const z = nw.zeilen.find(y => y.zeile === x.nr), f = nw.fehlt.find(y => y.zeile === x.nr), quelle = z || f, war = quelle || nw.offen.includes(x.nr);
         const gleich = x.nr && (x.t === x.alt || gleicheZutat(ingSplit(x.alt).n || '', ingSplit(x.t).n || ''));
         if (x.nr && !war && gleich) return; // Gewürze und Ähnliches zählen nicht mit
@@ -147,17 +183,72 @@ const KI = (() => {
         const roh = zeilen.reduce((s, z) => s + z.gramm, 0), weg = roh * nw.verlust / 100, sum = Object.fromEntries(K.map(k => [k, zeilen.reduce((s, z) => s + z.gramm * z.je100[k] / 100, 0)]));
         sum.w = Math.max(0, sum.w - weg); gramm = Math.round(roh - weg);
         const grob = !zeilen.every(z => z.art === 'angabe') || nw.verlust > 0;
-        const satz = (ziel, teiler) => K.forEach(k => { if (!(k === 's' && nw.salzOffen)) je[ziel][k] = { wert: rund(k, sum[k] / teiler, grob), h: grob ? 's' : 'b' }; });
+        const satz = (ziel, teiler) => K.forEach(k => { if (!(k === 's' && salzOffen(p))) je[ziel][k] = { wert: rund(k, sum[k] / teiler, grob), h: grob ? 's' : 'b' }; });
         satz('g100', (roh - weg) / 100); if (port) satz('portion', port);
       }
-      const klar = nw.original.filter(o => o.wert !== null && o.bezug !== 'unklar' && !(o.bezug === 'portion' && !jeStueck(p.einheit))), KJ = 4.184;
+      const klar = p.st?.konf === 'ja' ? [] : nw.original.filter(o => o.wert !== null && o.bezug !== 'unklar' && !(o.bezug === 'portion' && !jeStueck(p.einheit))), KJ = 4.184;
       for (const o of klar) if (o.naehrwert === 'kj' && o.bezug !== 'gesamt') je[o.bezug].kcal = { wert: Math.round(o.wert / KJ), h: 'b' };
       if (port) for (const o of klar) if (o.bezug === 'gesamt') { const k = o.naehrwert === 'kj' ? 'kcal' : o.naehrwert; je.portion[k] = { wert: rund(o.naehrwert, o.wert / port / (o.naehrwert === 'kj' ? KJ : 1)), h: 'b' }; }
       for (const o of klar) if (o.naehrwert !== 'kj' && o.bezug !== 'gesamt') je[o.bezug][o.naehrwert] = { wert: o.wert, h: 'o' };
     }
     for (const b of ['g100', 'portion']) for (const k of K) if (k in p.hand[b]) { if (p.hand[b][k] === null) delete je[b][k]; else je[b][k] = { wert: p.hand[b][k], h: 'h' }; }
-    return { je, luecken, gramm, port };
+    return p.gesp ? mitBisher(p, { je, luecken, gramm, port }) : { je, luecken, gramm, port };
   }
+  const salzOffen = p => !!p.nw?.salzOffen && !p.zutaten.some(x => x.neu?.gramm > 0 && /salz/i.test(x.t));
+  /* Gespeichertes Rezept: Bisherige Werte gelten weiter, bis sich etwas ändert. Originale und eigene Werte bleiben immer stehen. */
+  const nwGeaendert = p => p.vor.some(v => v.st === 'ja' && (v.stelle.startsWith('zutat') || v.stelle === 'menge'));
+  const nwAktiv = p => p.st.nw === 'ja' || p.st.konf === 'ja' || (!!p.altNw?.src && nwGeaendert(p));
+  function mitBisher(p, e) {
+    const a = p.altNw || {}, je = { g100: {}, portion: {} }, neu = nwAktiv(p) && Object.values(e.je).some(b => Object.keys(b).length);
+    for (const [b, z] of [['g100', 'g100'], ['portion', 'port']]) for (const [k] of WERTE) {
+      const leer = !Object.keys(e.je[b]).length; // nichts Neues berechenbar: Bisheriges nicht verlieren
+      const v = a[z]?.[k], h = a.src?.[z]?.[k] || (p.altNw?.src ? '' : 'x'), fest = h === 'h' || h === 'o' && p.st.konf !== 'ja';
+      if (v != null && (!neu || fest || leer)) je[b][k] = { wert: v, h }; else if (neu && e.je[b][k]) je[b][k] = e.je[b][k];
+    }
+    return { ...e, je, roh: e.je, neu };
+  }
+  /* Vorschläge, die die App selbst ausrechnet, ohne KI */
+  function eigene(p) {
+    const l = [], e = p.gesp ? mitBisher(p, rechne({ ...p, gesp: false })) : null, roh = e ? e.roh : rechne({ ...p, st: { konf: 'ja' }, hand: { g100: {}, portion: {} } }).je, da = Object.keys(roh.g100).length > 0;
+    if (da) for (const [b, z] of [['portion', 'port'], ['g100', 'g100']]) { // Originalwert weit weg von den Zutaten?
+      const ist = p.gesp ? (p.altNw?.src?.[z]?.kcal === 'o' ? p.altNw[z].kcal : null) : p.nw?.original.filter(o => o.bezug === b && o.wert > 0 && ['kcal', 'kj'].includes(o.naehrwert)).map(o => o.naehrwert === 'kj' ? Math.round(o.wert / 4.184) : o.wert)[0], soll = roh[b].kcal?.wert;
+      if (ist > 0 && soll > 0 && (ist > soll * 1.4 || ist < soll / 1.4)) { l.push({ id: 'konf', stelle: 'nw', titel: 'Nährwerte passen nicht zu den Zutaten', grund: `In der Vorlage stehen ${komma(ist)} kcal ${b === 'g100' ? 'je 100 g' : portWort(p.einheit)}. Aus den Zutaten ergeben sich etwa ${komma(soll)} kcal.`, text: 'Werte aus den Zutaten nehmen', herkunft: roh[b].kcal.h === 'b' ? 'berechnet' : 'schaetzung', st: p.st.konf || '' }); break; }
+    }
+    if (p.gesp && da && !p.altNw?.src) l.push({ id: 'nw', stelle: 'nw', titel: p.altNw ? 'Nährwerte neu berechnen?' : 'Nährwerte fehlen', grund: p.altNw ? 'Bei den bisherigen Werten steht nicht, woher sie kommen. Hast du sie selbst eingetragen, wähle „Weglassen“.' : 'Aus Zutaten und Mengen lassen sich alle acht Werte schätzen.', text: 'Alle acht Nährwerte aus den Zutaten', herkunft: Object.values(roh.g100).some(c => c.h === 's') ? 'schaetzung' : 'berechnet', st: p.st.nw || '' });
+    return l;
+  }
+  const alleVor = p => [...(p.vor || []), ...(p.vor ? eigene(p) : [])];
+  const nichtGerechnet = (p, e) => Object.values(e.je).some(b => Object.values(b).some(c => c.h === 'b' || c.h === 's')) ? (p.vor || []).filter(v => v.stelle === 'zutat_neu' && v.gramm > 0 && v.st !== 'ja').map(v => ingSplit(v.text).n || v.text) : [];
+
+  function vorJa(v) {
+    const p = S.p, t = v.text.trim();
+    if (v.stelle === 'nw') { p.st[v.id] = 'ja'; return true; }
+    if (v.stelle === 'zeit') { const x = p.zeiten[v.zeitart]; if (!(v.minuten > 0)) { toast('Bitte die Minuten als Zahl eintragen'); return false; } v.vorher = clone(x); Object.assign(x, { min: Math.min(v.minuten, 20000), orig: false, grund: '', ok: true }); }
+    else if (v.stelle === 'menge') {
+      const m = t.match(/^(\d{1,2})\s+(\S+)$/), eh = m && +m[1] > 0 && (MENGE.find(u => u.toLowerCase() === m[2].toLowerCase()) || (EINHEIT.find(([re]) => re.test(m[2])) || [])[1]);
+      if (!eh) { toast('Bitte so schreiben: 8 Stück'); return false; }
+      v.vorher = { menge: p.menge, einheit: p.einheit }; p.menge = m[1]; p.einheit = eh; v.text = m[1] + ' ' + eh;
+    } else {
+      if (!t) { toast('Das Feld ist leer'); return false; }
+      const l = v.stelle === 'schritt' ? p.schritte : p.zutaten, neu = v.stelle === 'schritt' ? undefined : { t: v.orig || t, gramm: v.gramm, je100: v.je100 };
+      let x = v.stelle === 'zutat_neu' ? null : l.find(y => y.nr === v.zeile);
+      if (x) { v.vorher = { t: x.t, grund: x.grund, ok: x.ok, neu: x.neu, g: x.g, egal: x.egal }; Object.assign(x, { t, ok: true, grund: '', neu, vid: v.id }); delete x.g; delete x.egal; }
+      else { const i = l.findIndex(y => y.nr === v.zeile && v.zeile); v.vorher = null; x = { t, alt: t, nr: 0, grund: '', wahl: [], stelle: null, neu, vid: v.id }; if (i >= 0) { let j = i + 1; while (l[j]?.vid && !l[j].nr) j++; l.splice(j, 0, x); } else l.push(x); }
+    }
+    v.st = 'ja'; return true;
+  }
+  function vorZurueck(v) {
+    const p = S.p;
+    if (v.stelle === 'nw') { delete p.st[v.id]; return; }
+    if (v.st === 'ja') {
+      if (v.stelle === 'zeit') p.zeiten[v.zeitart] = v.vorher;
+      else if (v.stelle === 'menge') Object.assign(p, v.vorher);
+      else { const l = v.stelle === 'schritt' ? p.schritte : p.zutaten, i = l.findIndex(y => y.vid === v.id); if (i >= 0) { if (v.vorher) { delete l[i].vid; Object.assign(l[i], v.vorher); } else l.splice(i, 1); } }
+    }
+    v.st = ''; delete v.vorher;
+  }
+  /** Was übernommen wurde, mit Herkunft: steht später klein beim Rezept */
+  const protokoll = p => alleVor(p).filter(v => v.st === 'ja' && (v.stelle === 'nw' || (v.stelle === 'zeit' ? p.zeiten[v.zeitart].min === v.minuten : v.stelle === 'menge' ? p.menge + ' ' + p.einheit === v.text : (v.stelle === 'schritt' ? p.schritte : p.zutaten).some(x => x.vid === v.id && x.t.trim())))).map(v => ({ t: v.stelle === 'schritt' ? 'Schritt ' + v.zeile + ' geändert' : v.stelle === 'zeit' ? `${ZEITWORT[v.zeitart]}: ${v.minuten} Minuten` : v.stelle === 'nw' ? v.text : v.stelle === 'menge' ? 'Menge: ' + v.text : (p.zutaten.find(x => x.vid === v.id)?.t || v.text).trim(), h: v.herkunft, ...(v.bisher ? { vor: v.bisher } : {}) }));
   const komma = x => String(x).replace('.', ',');
   const portWort = e => 'je ' + (MENGE1[e] || e || 'Portion').replace(/^Person$/, 'Portion');
   const zelle = (e, b, k) => e.je[b][k];
@@ -165,26 +256,35 @@ const KI = (() => {
   const hinweisNw = (p, e) => {
     const n = p.nw, x = [];
     if (n?.original.some(o => o.unsicher)) x.push('Nicht eindeutig in der Vorlage: ' + n.original.filter(o => o.unsicher).map(o => '„' + o.text + '“').join(', ') + '.');
-    if (n?.salzOffen && !e.je.g100.s) x.push('Salz bleibt leer, weil die Menge nicht genau angegeben ist.');
-    if (n && !e.port) x.push('Für Werte je Portion oben die Menge eintragen.');
+    if (n && salzOffen(p) && !e.je.g100.s) x.push('Salz bleibt leer, weil die Menge nicht genau angegeben ist.');
+    if (n && !e.port && !p.gesp) x.push('Für Werte je Portion oben die Menge eintragen.');
     if (!n) x.push('Zu diesem Rezept gibt es keine Nährwerte. Du kannst eigene eintragen.');
-    return x.map(esc).join('<br>');
+    const zw = nichtGerechnet(p, e);
+    if (p.gesp && !e.neu && nwGeaendert(p) && p.altNw) x.push('Die bisherigen Nährwerte bleiben stehen und passen vielleicht nicht mehr ganz.');
+    if (p.gesp && e.neu && Object.values(e.je.portion).some(c => c.h === 'o' || c.h === 'h') && p.vor.some(v => v.stelle === 'menge' && v.st === 'ja')) x.push('Die Menge wurde geändert. Bitte die Originalwerte und eigenen Werte je Portion prüfen.');
+    return (zw.length ? `<span class="zuwenig">${esc(zuWenigText(zw))}</span>` : '') + x.map(esc).join('<br>');
   };
+  const zelleFest = (p, e, b, k) => { const c = zelle(e, b, k), a = p.altNw?.[b === 'g100' ? 'g100' : 'port']?.[k]; return `<td>${c ? komma(c.wert) : '–'}<small>${[c && HERKUNFT[c.h], e.neu && a != null && c?.wert !== a ? 'bisher ' + komma(a) : ''].filter(Boolean).join(', ')}</small></td>`; };
   function naehrPruef(p) {
+    if (p.gesp) { const e = rechne(p); if (!Object.values(e.je).some(b => Object.keys(b).length) && !e.luecken.length) return '<div class="card"><div class="empty">Keine Nährwerte</div></div>';
+      return `<div class="card naehr kinaehr fest"><table><thead><tr><th></th><th>je 100 g</th><th>${esc(portWort(p.einheit))}</th></tr></thead><tbody>${WERTE.map(([k, l, u]) => `<tr><th>${l} <span class="hint">${u}</span></th>${zelleFest(p, e, 'g100', k)}${zelleFest(p, e, 'portion', k)}</tr>`).join('')}</tbody></table><div id="p-luecken">${nwAktiv(p) || !p.altNw ? lueckenHtml(e) : ''}</div><div class="hint" id="p-nwhint">${hinweisNw(p, e)}</div></div>`; }
     const e = rechne(p), feld = (b, k, lab) => { const c = zelle(e, b, k); return `<td><input data-kin="${b}.${k}" inputmode="decimal" value="${c ? komma(c.wert) : ''}" aria-label="${lab} ${b === 'g100' ? 'je 100 g' : portWort(p.einheit)}"><small>${c ? HERKUNFT[c.h] : ''}</small></td>`; };
     return `<div class="card naehr naehredit kinaehr"><table><thead><tr><th></th><th>je 100 g</th><th id="p-portwort">${esc(portWort(p.einheit))}</th></tr></thead><tbody>${WERTE.map(([k, l, u]) => `<tr><th>${l} <span class="hint">${u}</span></th>${feld('g100', k, l)}${feld('portion', k, l)}</tr>`).join('')}</tbody></table>
       <div id="p-luecken">${lueckenHtml(e)}</div><div class="hint" id="p-nwhint">${hinweisNw(p, e)}</div></div>`;
   }
   function naehrNeu() { // nur Zahlen austauschen, damit Tippen und Antippen nicht gestört werden
-    const p = S.p, e = rechne(p); if (!$('#p-luecken')) return;
+    const p = S.p; if (!$('#p-luecken')) return;
+    if (p.gesp) { const s = $('.kinaehr'); if (s) s.outerHTML = naehrPruef(p); const v = $('#p-vor'); if (v) { v.innerHTML = vorHtml(p); autosize(v); } return; }
+    const e = rechne(p); if (eigene(p).map(v => v.id + v.grund).join() !== S.eig) { const v = $('#p-vor'); if (v && !v.contains(document.activeElement)) { v.innerHTML = vorHtml(p); autosize(v); } }
     document.querySelectorAll('[data-kin]').forEach(i => { const [b, k] = i.dataset.kin.split('.'), c = zelle(e, b, k); if (i !== document.activeElement) i.value = c ? komma(c.wert) : ''; i.nextElementSibling.textContent = c ? HERKUNFT[c.h] : ''; });
     $('#p-portwort').textContent = portWort(p.einheit); $('#p-nwhint').innerHTML = hinweisNw(p, e);
     const h = lueckenHtml(e), box = $('#p-luecken'); if (box.dataset.h !== h && !box.contains(document.activeElement)) { box.innerHTML = h; box.dataset.h = h; }
   }
   function naehrSpeichern(p) {
     const e = rechne(p), n = { src: {} };
-    for (const [b, ziel] of [['g100', 'g100'], ['portion', 'port']]) { const l = Object.entries(e.je[b]); if (l.length) { n[ziel] = Object.fromEntries(l.map(([k, c]) => [k, c.wert])); n.src[ziel] = Object.fromEntries(l.map(([k, c]) => [k, c.h])); } }
+    for (const [b, ziel] of [['g100', 'g100'], ['portion', 'port']]) { const l = Object.entries(e.je[b]); if (l.length) { n[ziel] = Object.fromEntries(l.map(([k, c]) => [k, c.wert])); n.src[ziel] = Object.fromEntries(l.filter(([, c]) => HERKUNFT[c.h]).map(([k, c]) => [k, c.h])); } }
     if (!n.g100 && !n.port) return null;
+    const zw = nichtGerechnet(p, e); if (zw.length) n.ohne = zw;
     if (n.port && e.gramm && e.port && ['Stück', 'Brötchen', 'Brote'].includes(p.einheit)) n.gPort = Math.round(e.gramm / e.port);
     return n;
   }
@@ -200,10 +300,31 @@ const KI = (() => {
     if (menge) r.yieldUnit = p.einheit;
     if (Object.keys(times).length > 1) r.times = times;
     if (nutrition) { r.nutrition = nutrition; if (nutrition.port) r.nutritionBasis = { ingredients, serves: menge }; }
+    const pl = p.vor ? protokoll(p) : []; if (pl.length) r.ki = { am: heute(), liste: pl };
     return r;
+  }
+  const heute = () => new Date().toLocaleDateString('sv-SE');
+  const FELDER = ['serves', 'yieldUnit', 'ingredients', 'steps', 'times', 'nutrition', 'nutritionBasis'];
+  /** Nur was sich wirklich geändert hat. Alles andere am Rezept bleibt unberührt, der alte Stand liegt in ki.vorher. */
+  function aenderung(p, r) {
+    const pl = protokoll(p), patch = {}, ja = s => p.vor.some(v => v.st === 'ja' && s.includes(v.stelle)); if (!pl.length) return null;
+    if (ja(['zutat', 'zutat_neu'])) patch.ingredients = p.zutaten.map(x => x.t);
+    if (ja(['schritt'])) patch.steps = p.schritte.map(x => x.t);
+    if (ja(['menge'])) { patch.serves = +p.menge; patch.yieldUnit = p.einheit; }
+    if (ja(['zeit'])) { const t = patch.times = clone(r.times || {}); for (const v of p.vor) if (v.st === 'ja' && v.stelle === 'zeit') { t[v.zeitart] = p.zeiten[v.zeitart].min; if (t.orig) { delete t.orig[v.zeitart]; if (!Object.keys(t.orig).length) delete t.orig; } } }
+    if (rechne(p).neu) { const n = naehrSpeichern(p); if (n) { patch.nutrition = n; if (n.port) patch.nutritionBasis = { ingredients: patch.ingredients || r.ingredients, serves: patch.serves || r.serves || null }; } }
+    const vorher = Object.fromEntries(FELDER.filter(f => f in patch).map(f => [f, r[f] === undefined ? null : clone(r[f])]));
+    patch.ki = { am: heute(), liste: [...pl, ...(r.ki?.liste || [])].slice(0, 40), vorher: { ...vorher, ki: r.ki ? { am: r.ki.am, liste: r.ki.liste } : null } };
+    return patch;
   }
   async function uebernehmen() {
     const p = S.p; if (!p || S.speichert) return;
+    if (p.gesp) {
+      const r = view.recipes[p.id], patch = r && aenderung(p, r), ziel = r ? '#/rezept/' + encodeURIComponent(p.id) : '#/';
+      if (patch && stand(r) !== p.gesp) { toast('Das Rezept wurde inzwischen geändert. Bitte neu prüfen, es wurde nichts gespeichert.'); return; }
+      if (patch) commit({ t: 'setRecipe', id: p.id, patch }, true);
+      await entwurfWeg(); leeren(); location.replace(ziel); toast(patch ? 'Änderungen gespeichert' : 'Nichts geändert'); return;
+    }
     if (offen()) { naechste(); return; }
     if (!p.name.trim()) { toast('Bitte einen Namen eintragen'); $('#p-name').focus(); return; }
     if (![...p.zutaten, ...p.schritte].some(x => x.t.trim())) { toast('Es gibt keine Zutaten und keine Schritte'); return; }
@@ -221,8 +342,9 @@ const KI = (() => {
   }
   async function verwerfen() {
     if (!S.p || S.speichert) return;
-    if (!S.weg) { S.weg = true; render(); return; }
-    const p = S.p; await entwurfWeg(); leeren(); newSrc = 'selbst'; location.replace('#/');
+    if (!S.weg && !(S.p.gesp && !protokoll(S.p).length)) { S.weg = true; render(); return; }
+    const p = S.p; await entwurfWeg(); leeren(); newSrc = 'selbst'; location.replace(p.gesp && view.recipes[p.id] ? '#/rezept/' + encodeURIComponent(p.id) : '#/');
+    if (p.gesp) { toast('Es wurde nichts geändert'); return; }
     if (p.hoch.length && !view.recipes[p.id]) dbxApi('files/delete_v2', { path: `${PHOTO_DIR}/${p.id}` }).catch(() => {});
     toast('Verworfen. Es wurde nichts gespeichert.');
   }
@@ -255,7 +377,18 @@ const KI = (() => {
     if ($('#lage')) { bilder = l; lage(); }
   }
 
+  function nachVor() { document.activeElement?.blur(); S.weg = false; render(); merken(); }
+
   const A = {
+    pruefen: d => pruefen(d.id),
+    vorja: d => { const v = alleVor(S.p).find(x => x.id === d.v); if (v && vorJa(v)) nachVor(); },
+    vornein: d => { const v = alleVor(S.p).find(x => x.id === d.v); if (!v) return; if (v.stelle === 'nw') S.p.st[v.id] = 'nein'; else v.st = 'nein'; nachVor(); },
+    vorweg: d => { const v = alleVor(S.p).find(x => x.id === d.v); if (v) { vorZurueck(v); nachVor(); } },
+    wieder: d => {
+      const r = view.recipes[d.id]; if (!r?.ki?.vorher) return;
+      if (S.wieder !== d.id) { S.wieder = d.id; render(); return; }
+      S.wieder = null; commit({ t: 'setRecipe', id: d.id, patch: clone(r.ki.vorher) }, true); render(); toast('Der Stand vor der Prüfung ist wieder da');
+    },
     starten, abbrechen, zurueck, uebernehmen, verwerfen, zu,
     selbst: () => { leeren(); newSrc = 'selbst'; location.hash = '#/neu'; },
     einst: () => { S.fehler = null; location.hash = '#/einstellungen'; },
@@ -268,7 +401,7 @@ const KI = (() => {
     stimmt: d => { const x = zeile(d); x.ok = true; if (d.art === 'zeiten') x.orig = true; geklaert(); },
     weglassen: d => { Object.assign(zeile(d), { ok: true, min: null, orig: false }); geklaert(); },
     zeig: d => { zuStelle(zeile(d)); },
-    zeileweg: d => { S.del = { art: d.art, i: +d.i, x: S.p[d.art].splice(+d.i, 1)[0] }; render(); merken(); },
+    zeileweg: d => { const x = S.p[d.art][+d.i]; if (x.vid && !x.nr) { const v = S.p.vor.find(y => y.id === x.vid); vorZurueck(v); v.st = 'nein'; nachVor(); return; } S.del = { art: d.art, i: +d.i, x: S.p[d.art].splice(+d.i, 1)[0] }; render(); merken(); },
     zurueckholen: () => { S.p[S.del.art].splice(S.del.i, 0, S.del.x); S.del = null; render(); merken(); },
     plus: d => { S.p[d.art].push({ t: '', alt: '', nr: 0, grund: '', wahl: [], stelle: null }); render(); [...document.querySelectorAll(`textarea[data-kiz="${d.art}"]`)].at(-1).focus(); },
     egal: d => { S.p.zutaten[+d.i].egal = true; document.activeElement?.blur(); naehrNeu(); merken(); },
@@ -296,7 +429,8 @@ const KI = (() => {
       const x = p.zeiten[t.dataset.kit], m = parseInt(t.value, 10); x.min = m > 0 ? Math.min(m, 20000) : null; x.orig = false; x.ok = true;
       const box = t.closest('.zweifel'); if (box) { box.classList.remove('zweifel'); box.removeAttribute('data-zweifel'); box.querySelectorAll('.wahl,p').forEach(y => y.remove()); }
       knopfText();
-    } else return;
+    } else if (t.dataset.kiv) { const v = p.vor.find(x => x.id === t.dataset.kiv); if (v.stelle === 'zeit') { const m = parseInt(t.value, 10); v.minuten = m > 0 ? m : 0; } else { v.orig = v.orig || v.text; v.text = t.value; } }
+    else return;
     if (S.weg) S.weg = false; merken();
   });
   document.addEventListener('change', e => {
@@ -330,22 +464,59 @@ const KI = (() => {
     ki_ausgelastet: ['KI ist gerade ausgelastet', 'Anthropic hat den Auftrag nicht angenommen.', 'Bitte in ein paar Minuten noch einmal versuchen.', [NOCHMAL, ZURUECK]],
     ki_ablehnung: ['Nicht ausgelesen', 'Die KI hat diese Vorlage abgelehnt.', 'Das passiert selten. Du kannst das Rezept selbst eintippen.', [['selbst', 'Selbst eintippen'], ZURUECK]],
     rezept_zu_lang: ['Zu viel auf einmal', 'Die Vorlage ist zu lang für einen Auftrag.', 'Bitte nur ein Rezept auf einmal fotografieren.', [['zurueck', 'Fotos ändern']]],
+    geaendert: ['Rezept inzwischen geändert', 'Während der Prüfung wurde das Rezept geändert, vielleicht auf einem anderen Gerät. Deshalb passen die Vorschläge nicht mehr.', 'Es wurde nichts gespeichert.', [['starten', 'Noch einmal prüfen'], ZURUECK]],
     bild: ['Foto nicht lesbar', 'Mindestens ein Foto konnte nicht verarbeitet werden. Es wurde nichts an die KI gesendet.', 'Bitte das Foto neu aufnehmen.', [['zurueck', 'Fotos ändern']]],
     stoerung: ['Das hat nicht geklappt', 'Beim KI-Dienst ist etwas schiefgegangen.', 'Bitte später noch einmal versuchen. ' + OHNE, [NOCHMAL, ZURUECK]]
   };
-  const GLEICH = { offline_unterwegs: 'abbruch', ki_verbindung: 'abbruch', abgebrochen: 'abbruch', zu_langsam: 'abbruch', kein_ergebnis: 'stoerung', nicht_eingerichtet: 'einrichtung', einstellung_fehlt: 'einrichtung', herkunft: 'einrichtung', ki_schluessel: 'einrichtung', bildformat: 'bild', zu_gross: 'bild', zu_viele_bilder: 'bild' };
+  const GLEICH = { offline_unterwegs: 'abbruch', ki_verbindung: 'abbruch', abgebrochen: 'abbruch', zu_langsam: 'abbruch', kein_ergebnis: 'stoerung', nicht_eingerichtet: 'einrichtung', einstellung_fehlt: 'einrichtung', herkunft: 'einrichtung', ki_schluessel: 'einrichtung', text_zu_lang: 'rezept_zu_lang', bildformat: 'bild', zu_gross: 'bild', zu_viele_bilder: 'bild' };
   function vFehler() {
     const c = GLEICH[S.fehler.code] || S.fehler.code, f = FEHLER[c] || FEHLER.stoerung, geld = c === 'offline' ? '' : S.fehler.kosten ? KOSTET : ['kein_rezept'].includes(c) ? '' : FREI;
-    return `<div class="screen ki"><header class="top">${topBar('#/neu', 'Neues Rezept')}<h1>${f[0]}</h1></header><main class="content"><div class="card"><div class="para" style="color:var(--ink);font-size:17px">${f[1]} ${geld}</div><div class="para" style="padding-top:0">${f[2]}</div></div>
-      ${f[3].map(([a, t], i) => a.startsWith('http') ? `<a class="secondary kilink" href="${a}" target="_blank" rel="noopener">${t}</a>` : `<button class="${i ? 'secondary' : 'primary'}" data-ki="${a}">${t}</button>`).join('')}</main></div>`;
+    const pr = S.pruefId, dazu = !pr ? f[2] : c === 'offline' ? 'Dein Rezept bleibt, wie es ist.' : c === 'ki_ablehnung' ? 'Das passiert selten. Dein Rezept bleibt, wie es ist.' : c === 'rezept_zu_lang' ? 'Dieses Rezept ist für eine Prüfung zu lang.' : f[2];
+    const kn = pr ? f[3].filter(([a, t]) => a !== 'selbst' && t !== 'Fotos ändern') : f[3], knoepfe = kn.length ? kn : [ZURUECK];
+    return `<div class="screen ki"><header class="top">${pr ? topBar('#/rezept/' + encodeURIComponent(pr), 'Rezept') : topBar('#/neu', 'Neues Rezept')}<h1>${f[0]}</h1></header><main class="content"><div class="card"><div class="para" style="color:var(--ink);font-size:17px">${f[1]} ${geld}</div><div class="para" style="padding-top:0">${dazu}</div></div>
+      ${knoepfe.map(([a, t], i) => a.startsWith('http') ? `<a class="secondary kilink" href="${a}" target="_blank" rel="noopener">${t}</a>` : `<button class="${i ? 'secondary' : 'primary'}" data-ki="${a}">${t}</button>`).join('')}</main></div>`;
   }
-  const vLauf = () => `<div class="screen ki"><main class="lauf"><h1>${S.lauf.schritt > 1 ? 'KI liest das Rezept' : 'Wird vorbereitet'}</h1>
-      <ol class="card">${SCHRITTE.map((x, i) => `<li class="${i < S.lauf.schritt ? 'fertig' : i === S.lauf.schritt ? 'jetzt' : ''}"><i></i><span>${x}</span></li>`).join('')}</ol>
-      <p class="sub mitte" style="margin:0">Das dauert meist 10 bis 20 Sekunden.<br>Bitte die App so lange offen lassen.</p><button class="secondary" data-ki="abbrechen">Abbrechen</button></main></div>`;
+  const vLauf = () => `<div class="screen ki"><main class="lauf"><h1>${S.lauf.schritt > 1 ? S.lauf.pruef ? 'KI prüft das Rezept' : 'KI liest das Rezept' : 'Wird vorbereitet'}</h1>
+      <ol class="card">${(S.lauf.pruef ? ['Rezept vorbereiten', 'Sicher senden', 'Lücken und Widersprüche suchen'] : SCHRITTE).map((x, i) => `<li class="${i < S.lauf.schritt ? 'fertig' : i === S.lauf.schritt ? 'jetzt' : ''}"><i></i><span>${x}</span></li>`).join('')}</ol>
+      <p class="sub mitte" style="margin:0">Das dauert meist 20 bis 40 Sekunden.<br>Bitte die App so lange offen lassen.</p><button class="secondary" data-ki="abbrechen">Abbrechen</button></main></div>`;
+  const VART = { zubereitung: 'Aus der Zubereitung', berechnet: 'Berechnet', schaetzung: 'KI-Schätzung' };
+  function vorHtml(p) {
+    if (!p.vor) return '';
+    const l = alleVor(p), n = l.filter(v => !v.st).length; S.eig = eigene(p).map(v => v.id + v.grund).join();
+    if (!l.length) return gruppe('Prüfung durch die KI', '<div class="card"><div class="para" style="color:var(--ink)">Der KI ist nichts aufgefallen. Zutaten, Mengen, Zeiten und Zubereitung passen zusammen.</div></div>');
+    const karte = v => {
+      const alt = v.st ? v.bisher : v.bisher = v.stelle === 'zutat' ? p.zutaten.find(x => x.nr === v.zeile)?.t : v.stelle === 'schritt' ? p.schritte.find(x => x.nr === v.zeile)?.t : v.stelle === 'menge' && p.menge ? p.menge + ' ' + p.einheit : v.stelle === 'zeit' && p.zeiten[v.zeitart].min ? p.zeiten[v.zeitart].min + ' Minuten' : '';
+      const nurInfo = v.stelle === 'hinweis', wert = v.stelle === 'zeit' ? v.minuten + ' Minuten' : v.text;
+      if (v.st) return `<div class="card vorfertig ${v.st}"><span>${v.st === 'ja' ? '✓ Übernommen: ' + esc(wert) : (nurInfo ? 'Gelesen: ' : 'Weggelassen: ') + esc(v.titel)}</span><button class="textbtn" data-ki="vorweg" data-v="${v.id}">Rückgängig</button></div>`;
+      return `<div class="card vor" data-vor="${v.id}"><div class="vorkopf"><b>${esc(v.titel)}</b>${nurInfo ? '' : `<span class="art ${v.herkunft}">${VART[v.herkunft]}</span>`}</div><p>${esc(v.grund)}</p>${alt ? `<p class="alt">Bisher: ${esc(alt)}</p>` : ''}
+        ${nurInfo ? '' : v.stelle === 'nw' ? `<p><b>${esc(v.text)}</b></p>` : v.stelle === 'zeit' ? `<label class="min"><input data-kiv="${v.id}" inputmode="numeric" value="${v.minuten || ''}" aria-label="${esc(v.titel)}"> Minuten</label>` : `<textarea rows="1" data-kiv="${v.id}" aria-label="${esc(v.titel)}">${esc(v.text)}</textarea>`}
+        <div class="vorwahl">${nurInfo ? '' : `<button class="primary" data-ki="vorja" data-v="${v.id}">Übernehmen</button>`}<button class="secondary" data-ki="vornein" data-v="${v.id}">${nurInfo ? 'Gelesen' : 'Weglassen'}</button></div></div>`;
+    };
+    return gruppe(`Vorschläge der KI · ${n ? n + ' offen' : 'alle erledigt'}`, `${n ? '<p class="hint" style="margin:0">Nichts davon steht im Rezept, solange du es nicht übernimmst. Den Text im Feld kannst du vorher ändern.</p>' : ''}${l.map(karte).join('')}`);
+  }
+  const vorOffen = p => p.vor ? alleVor(p).filter(v => !v.st && v.stelle !== 'hinweis').length : 0;
+  function vPruefGesp() {
+    const p = S.p, n = protokoll(p).length, chip = x => x.vid ? `<span class="art neu">${x.nr ? 'geändert' : 'ergänzt'}</span>` : '', an = a => p.vor.some(v => v.st === 'ja' && v.stelle === a);
+    const ang = [an('menge') ? 'Menge: ' + p.menge + ' ' + p.einheit : '', ...p.vor.filter(v => v.st === 'ja' && v.stelle === 'zeit').map(v => `${ZEITWORT[v.zeitart]}: ${p.zeiten[v.zeitart].min} Minuten`)].filter(Boolean);
+    return `<div class="screen ki kipruef"><header class="top"><div class="pruefkopf"><a class="iconbtn backbtn" href="#/" aria-label="Später weiter prüfen">${I.back}</a><h1>Rezept prüfen</h1><span class="sub">Noch nichts geändert</span></div></header>
+      <main class="content"><h2 class="rtitle" style="margin:4px 4px 0">${esc(p.name)}</h2><div id="p-vor">${vorHtml(p)}</div>
+      ${ang.length ? gruppe('Angaben', `<div class="card">${ang.map(t => `<div class="festzeile"><span>${esc(t)}</span><span class="art neu">ergänzt</span></div>`).join('')}</div>`) : ''}
+      ${gruppe('Zutaten', `<div class="card">${p.zutaten.filter(x => x.t.trim()).map(x => `<div class="festzeile${ingSplit(x.t).head ? ' zwischen' : ''}"><span>${esc(x.t)}</span>${chip(x)}</div>`).join('')}</div>`)}
+      ${gruppe('Zubereitung', `<div class="card">${p.schritte.filter(x => x.t.trim()).map((x, i) => `<div class="festzeile"><span class="stepn">${i + 1}</span><span>${esc(x.t)}</span>${chip(x)}</div>`).join('')}</div>`)}
+      ${gruppe('Nährwerte', naehrPruef(p))}</main>
+      <div class="bottom">${S.weg ? '<span class="hint" style="color:var(--danger)">Alle Vorschläge gehen verloren. Zum Bestätigen noch einmal „Abbrechen“ tippen.</span>' : vorOffen(p) ? '<span class="hint mitte">Offene Vorschläge werden nicht gespeichert.</span>' : ''}<div class="zufuss"><button class="secondary" data-ki="verwerfen">Abbrechen</button><button class="primary" data-ki="uebernehmen">${n ? `${n} Änderung${n > 1 ? 'en' : ''} speichern` : 'Schließen'}</button></div></div></div>`;
+  }
+  /* Am gespeicherten Rezept: Knopf zum Prüfen und was früher ergänzt wurde */
+  const amRezept = r => {
+    const k = r.ki, liste = k?.liste?.length ? gruppe('Mit KI ergänzt', `<div class="card kierg">${k.liste.map(x => `<div><b>${esc(x.t)}</b><small>${VART[x.h] || ''}${x.vor ? ', vorher: ' + esc(x.vor) : ''}</small></div>`).join('')}${k.vorher ? `${S.wieder === r.id ? '<span class="hint" style="color:var(--danger)">Auch spätere Änderungen an diesen Stellen gehen dabei verloren. Zum Bestätigen noch einmal tippen.</span>' : ''}<button class="textbtn" data-ki="wieder" data-id="${esc(r.id)}">${S.wieder === r.id ? 'Ja, zurückholen' : 'Stand vor der Prüfung zurückholen'}</button>` : ''}</div>`) : '';
+    return liste + (pruefbar(r) ? gruppe('Rezept prüfen', `<div class="card kiprf"><button class="secondary" data-ki="pruefen" data-id="${esc(r.id)}">Mit KI prüfen und ergänzen</button><p class="hint">Das Rezept geht dafür an Anthropic, ohne Fotos und ohne deine Notizen. Geändert wird nur, was du danach übernimmst.</p></div>`) : '');
+  };
   function vPruef() {
+    if (S.p.gesp) return vPruefGesp();
     const p = S.p, n = offen(), d = (art, i) => `data-art="${art}" data-i="${i}"`;
     const zl = (x, art, i) => {
       const feld = `<div class="zeile">${art === 'schritte' ? `<span class="stepn nr">${i + 1}</span>` : ''}<textarea rows="1" data-kiz="${art}" data-i="${i}" class="${art === 'zutaten' && /:\s*$/.test(x.t) ? 'zwischen' : ''}" aria-label="${art === 'schritte' ? 'Schritt' : 'Zutat'} ${i + 1}">${esc(x.t)}</textarea><button class="weg" data-ki="zeileweg" ${d(art, i)} aria-label="Zeile löschen">×</button></div>`;
+      if (x.vid) return `<div>${feld}<div class="geprueft">${x.nr ? 'geändert' : 'ergänzt'} · ${VART[p.vor.find(v => v.id === x.vid)?.herkunft] || ''}</div></div>`;
       if (!x.grund) return feld;
       if (x.ok) return `<div>${feld}<div class="geprueft">✓ von dir geprüft</div></div>`;
       return `<div class="zweifel" data-zweifel><p>${esc(x.grund)}</p>${feld}<div class="wahl">${x.wahl.length ? x.wahl.map((w, j) => `<button data-ki="waehle" ${d(art, i)} data-w="${j}">${esc(w)}</button>`).join('') : `<button class="ok" data-ki="stimmt" ${d(art, i)}>Stimmt so</button>`}${x.stelle && S.fotos[x.stelle.seite - 1] ? `<button class="zeig" data-ki="zeig" ${d(art, i)}>Im Original zeigen</button>` : ''}</div></div>`;
@@ -359,6 +530,7 @@ const KI = (() => {
       <div class="streifen"><button class="textbtn" data-ki="orig">Original ${S.orig ? 'ausblenden' : 'einblenden'}</button><button class="textbtn" data-ki="gross">Groß ansehen</button></div></header>
       <main class="content">
       ${p.sprache ? `<p class="hint" id="p-sprache" style="margin:0">Übersetzt aus: ${esc(p.sprache)}. Bitte mit dem Original vergleichen. Umrechnungen in Klammern sind ungefähr.</p>` : ''}
+      <div id="p-vor">${vorHtml(p)}</div>
       ${gruppe('Zutaten', `<div class="card">${p.zutaten.map((x, i) => zl(x, 'zutaten', i)).join('')}</div>${unter('zutaten', 'Zutat')}`)}
       ${gruppe('Zubereitung', `<div class="card">${p.schritte.map((x, i) => zl(x, 'schritte', i)).join('')}</div>${unter('schritte', 'Schritt')}`)}
       ${gruppe('Angaben', `<div class="card"><div class="field"><label for="p-name">Name</label><input id="p-name" data-kif="name" value="${esc(p.name)}"></div>
@@ -368,10 +540,10 @@ const KI = (() => {
         <div class="field"><label for="p-notizen">Notizen (Tipps und Hinweise)</label><textarea class="leer" id="p-notizen" data-kif="notizen" rows="2" placeholder="keine in der Vorlage">${esc(p.notizen)}</textarea></div></div>`)}
       ${gruppe('Zeiten', `<div class="card">${zeit('arbeit', 'Arbeitszeit')}${zeit('garen', 'Koch- oder Backzeit')}${zeit('ruhe', 'Ruhezeit')}${zeit('gesamt', 'Gesamt')}</div><p class="hint" style="margin:0">Die App zählt hier nichts zusammen, weil Zeiten auch gleichzeitig laufen können.</p>`)}
       ${gruppe('Nährwerte', naehrPruef(p))}</main>
-      <div class="bottom">${S.weg ? '<span class="hint" style="color:var(--danger)">Ergebnis und Fotos werden gelöscht. Zum Bestätigen noch einmal „Verwerfen“ tippen.</span>' : ''}<div class="zufuss"><button class="secondary danger" data-ki="verwerfen"${S.speichert ? ' disabled' : ''}>Verwerfen</button><button class="primary" data-ki="uebernehmen"${S.speichert ? ' disabled' : ''}>${S.speichert ? 'Wird gespeichert …' : n ? `${n} Stelle${n > 1 ? 'n' : ''} klären` : 'Übernehmen'}</button></div></div></div>`;
+      <div class="bottom">${S.weg ? '<span class="hint" style="color:var(--danger)">Ergebnis und Fotos werden gelöscht. Zum Bestätigen noch einmal „Verwerfen“ tippen.</span>' : vorOffen(p) && !n ? '<span class="hint mitte">Offene Vorschläge werden nicht gespeichert.</span>' : ''}<div class="zufuss"><button class="secondary danger" data-ki="verwerfen"${S.speichert ? ' disabled' : ''}>Verwerfen</button><button class="primary" data-ki="uebernehmen"${S.speichert ? ' disabled' : ''}>${S.speichert ? 'Wird gespeichert …' : n ? `${n} Stelle${n > 1 ? 'n' : ''} klären` : 'Übernehmen'}</button></div></div></div>`;
   }
   const ansicht = () => S.lauf ? vLauf() : S.p ? vPruef() : S.fehler ? vFehler() : `<div class="screen ki"><header class="top">${topBar('#/', 'Rezepte')}<h1>Nichts zu prüfen</h1></header><main class="content"><a class="primary" href="#/neu">Neues Rezept</a></main></div>`;
-  const karte = () => S.p || S.lauf ? `<a class="card kikarte" href="#/ki">${I.camera}<span class="listtext"><span class="listname">${S.lauf ? 'KI liest gerade ein Rezept' : esc(S.p.name || 'Ausgelesenes Rezept')}</span><span class="liststat">${S.lauf ? 'Bitte die App offen lassen' : 'noch nicht geprüft und nicht gespeichert'}</span></span><span class="chev">${I.chev}</span></a>` : '';
+  const karte = () => S.p || S.lauf ? `<a class="card kikarte" href="#/ki">${I.camera}<span class="listtext"><span class="listname">${S.lauf ? S.lauf.pruef ? 'KI prüft gerade ein Rezept' : 'KI liest gerade ein Rezept' : esc(S.p.name || 'Ausgelesenes Rezept')}</span><span class="liststat">${S.lauf ? 'Bitte die App offen lassen' : S.p.gesp ? 'Vorschläge der KI ansehen, noch nichts geändert' : 'noch nicht geprüft und nicht gespeichert'}</span></span><span class="chev">${I.chev}</span></a>` : '';
   const neuHtml = () => !an() ? '' : `<div class="field src-foto">${S.p || S.lauf ? '<span class="hint" style="padding:0">Bitte zuerst das ausgelesene Rezept prüfen.</span>' : `${S.fotos.length ? `<div class="fotos">${S.fotos.map((f, i) => `<div><img src="${f.url}" alt="Foto ${i + 1}"><button data-ki="fotoweg" data-i="${i}" aria-label="Foto ${i + 1} entfernen"><span>×</span></button></div>`).join('')}</div>` : ''}
       ${S.fotos.length < MAX_FOTOS ? `<label class="secondary filebtn">${I.camera} ${S.fotos.length ? 'Weitere Seite' : 'Foto aufnehmen oder wählen'}<input type="file" accept="image/*" multiple id="n-foto" hidden></label>` : ''}<span class="hint" style="padding:0">Bis zu ${MAX_FOTOS} Seiten eines Rezepts. Gerade und ohne Schatten fotografieren.</span>`}</div>`;
   const neuKnopf = () => !an() ? '' : `<div class="kistart">${S.p || S.lauf ? karte() : `<button class="primary bigbtn" data-ki="starten">Mit KI auslesen</button><p class="hint mitte" style="margin:4px 0 0">${S.fotos.length > 1 ? 'Die Fotos gehen' : 'Das Foto geht'} dafür an Anthropic. Gespeichert wird erst nach deiner Prüfung.</p>`}</div>`;
@@ -411,5 +583,5 @@ const KI = (() => {
       + (an() && c && !neu ? gruppe('Kosten', `${zustand()}<div class="card">${link(CLOUDFLARE, 'Kostengrenze bei Cloudflare ändern')}${link(GUTHABEN, 'Guthaben bei Anthropic ansehen')}</div><p class="hint" style="margin:0">Das Restguthaben zeigt nur Anthropic an. Es wird nie automatisch aufgeladen.</p>`) : '');
   }
   const beschaeftigt = () => !!S.lauf || S.speichert || (route().v === 'new' && S.fotos.length > 0);
-  return { WERTE, HERKUNFT, an, name: () => S.fotos.length ? S.name : '', entwurf: () => !!S.p, laden, allesWeg, ansicht, karte, neuHtml, neuKnopf, originale, einstellungen, beschaeftigt, laeuft: () => !!S.lauf, verlassen: () => { S.codeWeg = false; S.neuerCode = ''; S.weg = false; zu(); }, rechne, uebertragen, rezeptAus };
+  return { WERTE, HERKUNFT, an, name: () => S.fotos.length ? S.name : '', entwurf: () => !!S.p, laden, allesWeg, amRezept, ansicht, karte, neuHtml, neuKnopf, originale, einstellungen, beschaeftigt, laeuft: () => !!S.lauf, verlassen: () => { S.wieder = null; S.codeWeg = false; S.neuerCode = ''; S.weg = false; zu(); }, rechne, uebertragen, rezeptAus };
 })();
