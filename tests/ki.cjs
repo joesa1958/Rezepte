@@ -2,7 +2,7 @@
 const { chromium, devices } = require('playwright'), fs = require('fs'), path = require('path'), assert = require('assert/strict');
 const ROOT = path.join(__dirname, '..'), ERG = require('./ki-ergebnis.json'), BILDER = process.argv[2];
 const TESTADR = 'https://rezepte-test.blue-poetry-1592.workers.dev/', PROD = 'https://joesa1958.github.io/Rezepte/', DIENST = 'https://rezepte-ki.blue-poetry-1592.workers.dev', CODE = 'nur-ein-testcode-1234567890';
-const TYP = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+const TYP = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 const ALT = { v: 1, cats: [{ id: 'backen', name: 'Backen', color: 'gelb' }], recipes: { alt: { id: 'alt', name: 'Altes Rezept', cat: 'backen', serves: 4, ingredients: ['200 g Mehl'], steps: ['Backen.'], notes: 'bleibt', times: { arbeit: 10, garen: 20 }, nutrition: { g100: { kcal: 100, e: 1, f: 2, kh: 3 } }, photo: '/rezepte/alt/foto.jpg' } } };
 const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-expose-headers': '*' };
 let browser;
@@ -50,6 +50,7 @@ const T = {
     await page.getByText('Bitte kurz prüfen').waitFor(); await gespeichert(page);
     const r = JSON.parse(d.box.get('/rezepte.json')).recipes; assert.deepEqual(r.alt, ALT.recipes.alt); assert.deepEqual(Object.values(r).find(y => y.id !== 'alt').ingredients, ['1 Zwiebel']);
     await page.evaluate(() => { location.hash = '#/rezept/alt'; }); await page.getByText('30 Min.').waitFor(); assert.match(await page.locator('.naehr').innerText(), /Ungefähre Werte/); assert.equal(await page.locator('.naehr tbody tr').count(), 4);
+    const pdf = await page.evaluate(async () => { const f = await recipePdf('alt'); return (await readPdf(f)).text; }); assert.match(pdf, /200 g/); assert.match(pdf, /Mehl/); // PDF schreiben und lesen, auch mit der neuen Schutzregel der Seite
     assert.deepEqual(d.ki, []); await ruhig(x, /^\/rezepte\.json$/);
   },
   async 'Ganzer Weg: Foto, prüfen, übernehmen, ansehen, PDF, kopieren, löschen'() {
