@@ -9,7 +9,7 @@ const ECHT_PATH = '/rezepte.json';
 const DATA_PATH = TEST ? '/rezepte-test.json' : ECHT_PATH;
 const PHOTO_DIR = TEST ? '/rezepte-test' : '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 70;
+const APP_VERSION = 71;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -478,7 +478,8 @@ const thumb = (r, cls = 'thumb') => {
 };
 
 /* ---------- Mengen umrechnen ---------- */
-const UNIT = '(?:Pakete?|Pkt\\.?|Flaschen?|Köpfe|Kopf|Knollen?|Schalen?|Stiele?|Stängel|Rollen?|Riegel|Tafeln?|Spritzer|Schuss|Tropfen|Kugeln?|cm|kg|g|mg|l|ml|cl|dl|EL|TL|El|Tl|Msp\\.?|Prise[n]?|Stk\\.?|Stück|Bund|Dose[n]?|Pck\\.?|Päckchen|Packung(?:en)?|Tasse[n]?|Becher|Glas|Gläser|Zehe[n]?|Scheibe[n]?|Zweig(?:e)?|Handvoll|Tüte[n]?|Würfel|Blatt|Blätter|Stange[n]?|Liter|Ltr|L|Gramm|Kilo)';
+const UNIT = '(?:Pakete?|Pkt\\.?|Flaschen?|Köpfe|Kopf|Knollen?|Schalen?|Stiele?|Stängel|Rollen?|Riegel|Tafeln?|Spritzer|Schuss|Tropfen|Kugeln?|cm|kg|g|mg|l|ml|cl|dl|EL|TL|El|Tl|Msp\\.?|Prise[n]?|Stk\\.?|Stück|Bund|Dose[n]?|Pck\\.?|Päckchen|Packung(?:en)?|Tasse[n]?|Becher|Glas|Gläser|Zehe[n]?|Scheibe[n]?|Zweig(?:e)?|Handvoll|Tüte[n]?|Würfel|Blatt|Blätter|Stange[n]?|Liter|Ltr|L|Gramm|Kilo|cups?|sticks?|fl oz|oz|lbs?|pints?|quarts?)';
+const FREMDMASS = /^(cups?|sticks?|fl oz|oz|lbs?|pints?|quarts?)$/;
 const FRAC = { '½': .5, '¼': .25, '¾': .75, '⅓': 1 / 3, '⅔': 2 / 3, '⅛': .125 };
 const NUM = '(?:\\d+\\s+\\d+/\\d+|\\d+/\\d+|\\d+(?:[.,]\\d+)?\\s*[½¼¾⅓⅔⅛]?|[½¼¾⅓⅔⅛])';
 /* Wörter vor der Menge („knapp ¼ l“) bleiben stehen und stören das Umrechnen nicht */
@@ -545,7 +546,10 @@ function ingParts(text, k = 1) {
   }
   let q = (m[1] || '') + (k === 1 ? m[2].trim() : fmtNum(a * k)) + (m[4] ? '–' + (k === 1 ? m[4].trim() : fmtNum(b * k)) : '');
   q += u ? ' ' + u : '';
-  return { qty: q, rest: t.slice(m[0].length) };
+  let rest = t.slice(m[0].length);
+  // „¾ cup Zucker (etwa 150 g)“: die Umrechnung in der Klammer wächst mit
+  if (k !== 1 && FREMDMASS.test(u)) rest = rest.replace(/\(etwa (\d+) (g|ml)\)/, (x, n, e) => { const v = n * k; return `(etwa ${(v >= 1000 ? Math.round(v / 50) * 50 : v >= 100 ? Math.round(v / 5) * 5 : Math.round(v)).toLocaleString('de-DE')} ${e})`; });
+  return { qty: q, rest };
 }
 const METRISCH = { kg: ['g', 'kg', 1000], Kilo: ['g', 'kg', 1000], g: ['g', 'kg', 1], Gramm: ['g', 'kg', 1], mg: ['g', 'kg', 0.001], l: ['ml', 'l', 1000], L: ['ml', 'l', 1000], Ltr: ['ml', 'l', 1000], Liter: ['ml', 'l', 1000], ml: ['ml', 'l', 1], cl: ['ml', 'l', 10], dl: ['ml', 'l', 100] };
 /* unter 1000: ganze Zahl, ab 100 auf 5 gerundet, mindestens 1 */
@@ -554,7 +558,7 @@ function metrKlein(v) { return String(Math.max(1, v >= 100 ? Math.round(v / 5) *
 function metrGross(v) { return String(Math.round(v / 50) * 50 / 1000).replace('.', ','); }
 /* Zutaten-Editor als Liste: Menge | Einheit | Lebensmittel (gespeichert wird weiter als Textzeile) */
 const EINHEITEN = ['g', 'kg', 'ml', 'l', 'EL', 'TL', 'Prise', 'Msp.', 'Stück', 'Bund', 'Zehe', 'Scheibe', 'Stange', 'Zweig', 'Blatt', 'Kopf', 'Knolle', 'Dose', 'Glas', 'Becher', 'Flasche', 'Päckchen', 'Packung', 'Paket', 'Tüte', 'Tafel', 'Würfel', 'Handvoll', 'Tasse', 'cm'];
-const PLURAL = { Prise: 'Prisen', Zehe: 'Zehen', Scheibe: 'Scheiben', Stange: 'Stangen', Zweig: 'Zweige', Blatt: 'Blätter', Kopf: 'Köpfe', Knolle: 'Knollen', Dose: 'Dosen', Glas: 'Gläser', Flasche: 'Flaschen', Packung: 'Packungen', Paket: 'Pakete', Tüte: 'Tüten', Tafel: 'Tafeln', Tasse: 'Tassen' };
+const PLURAL = { Prise: 'Prisen', Zehe: 'Zehen', Scheibe: 'Scheiben', Stange: 'Stangen', Zweig: 'Zweige', Blatt: 'Blätter', Kopf: 'Köpfe', Knolle: 'Knollen', Dose: 'Dosen', Glas: 'Gläser', Flasche: 'Flaschen', Packung: 'Packungen', Paket: 'Pakete', Tüte: 'Tüten', Tafel: 'Tafeln', Tasse: 'Tassen', cup: 'cups', stick: 'sticks' };
 const SINGULAR = Object.fromEntries(Object.entries(PLURAL).map(([a, b]) => [b, a]));
 const unitNorm = u => { u = (u || '').trim(); const low = { gramm: 'g', liter: 'l', ltr: 'l', 'ltr.': 'l', kilo: 'kg', el: 'EL', tl: 'TL', 'stk': 'Stück', 'stk.': 'Stück', 'pck': 'Päckchen', 'pck.': 'Päckchen', 'pkt': 'Paket', 'pkt.': 'Paket', 'msp': 'Msp.' }[u.toLowerCase()]; return low || SINGULAR[u] || u; };
 function ingSplit(text) { // Textzeile → { head } oder { q, u, n }
@@ -613,7 +617,9 @@ function verweis(t) {
 const DEV_RE = /(holz\s*backofen|holzofen|elektro-?\s*stein\s*backofen|elektro-?\s*steinofen|stein\s*backofen|steinofen|haushalts\s*backofen|auf dem herd|im ofen|backofen)/gi;
 // Kochfeldangaben dürfen weder einen Ofen erben noch selbst eine Geräteanzeige auslösen.
 const KOCHFELD_RE = /\bherd\b|kochfeld|pfanne|\btopf\b|(?:mittlerer|starker|schwacher|kleiner|hoher|niedriger|großer)\s+hitze|köchel|kochen lassen|aufkochen|simmern|schmoren/i;
+const ohneFahrenheit = s => String(s).replace(/\d{2,3}(\s*[-–]\s*\d{2,3})?\s*(°\s*F|Grad Fahrenheit)(?![a-zäöü])/g, ''); // angezeigt wird nur °C
 function garOne(s, devHint, prevDev) {
+  s = ohneFahrenheit(s);
   let dev = devHint || '';
   if (!dev) {
     if (/holz\s*backofen|holzofen/i.test(s)) dev = 'Holzbackofen';
@@ -695,7 +701,7 @@ function tmInfo(text) {
   const tm = s.match(/(\d+(?:[,.]\d+)?(?:\s*[-–]\s*\d+(?:[,.]\d+)?)?)\s*(sek(?:unden)?|sec|min(?:uten)?|std|stunden?)\.?(?![a-zäöü])/i);
   if (tm) out.push('⏱ ' + tm[1].replace(/\s*[-–]\s*/, '–') + (/^s/i.test(tm[2]) ? ' Sek.' : /^(std|stunde)/i.test(tm[2]) ? ' Std.' : ' Min.'));
   if (/varoma/i.test(s)) out.push('Varoma');
-  else { const t = s.match(/(\d{2,3})\s*(?:°|grad)/i); if (t) out.push(t[1] + ' °C'); }
+  else { const t = ohneFahrenheit(s).match(/(\d{2,3})\s*(?:°|grad)/i); if (t) out.push(t[1] + ' °C'); }
   const st = s.match(/(?<!teig)stufe\s*(\d+(?:[,.]\d+)?(?:\s*[-–]\s*\d+(?:[,.]\d+)?)?)/i);
   if (/teigstufe|teigknet/i.test(s)) out.push('Teigstufe');
   else if (st) out.push('Stufe ' + st[1].replace(/\s*[-–]\s*/, '–'));

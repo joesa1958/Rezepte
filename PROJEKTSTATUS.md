@@ -52,6 +52,12 @@ Nur Backofen, Zeit und Thermomix werden eigens angezeigt. Die bisherige automati
 
 Mit Playwright und Chromium prüft `python tests/schritte.py` beide Ansichten. Eine lokale Rezeptdatei als optionales Argument ermöglicht zusätzlich die Prüfung aller gespeicherten Schritte ohne Dropbox-Zugriff.
 
+## V71 · KI-Import übersetzt fremdsprachige Rezepte (veröffentlicht am 31.12.2026)
+
+- Fremdsprachige Vorlagen kommen auf Deutsch in die Prüfansicht, der Originaltitel steht in Klammern dahinter.
+- cup, oz, lb, stick und Ähnliches bleiben stehen, dahinter steht „(etwa 150 g)“. Beim Umrechnen der Menge wächst die Klammer mit.
+- „425 °F (etwa 220 °C)“: °C rechnet der KI-Dienst aus. Temperaturanzeige und Vorheiz-Hinweis der App nutzen nur °C.
+
 ## V70 · Korrekturen aus dem Gerätetest (abgenommen und veröffentlicht am 31.12.2026)
 
 - „knapp“, „gut“, „etwa“, „circa“, „rund“ und „ungefähr“ vor einer Zahl gehören zur Menge und werden mit umgerechnet.

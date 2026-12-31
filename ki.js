@@ -106,7 +106,7 @@ const KI = (() => {
     const roh = [r.menge, r.einheit].filter(Boolean).join(' '), eh = r.einheit ? (EINHEIT.find(([re]) => re.test(r.einheit)) || [])[1] : 'Personen', zahl = /^\d{1,2}$/.test(r.menge || '') && +r.menge > 0;
     const passt = zahl && !!eh;
     const zeiten = Object.fromEntries(ZEITEN.map(a => { const z = (r.zeiten || {})[a]; return [a, z ? { min: z.minuten, vorlage: z.text, orig: !z.unsicher, grund: z.unsicher ? z.grund || 'Bitte prüfen' : '', wahl: z.auswahl || [] } : { min: null, vorlage: '', orig: false, grund: '', wahl: [] }]; }));
-    return { id: uid(), name: S.name || r.name || '', kat: S.kat, menge: passt ? r.menge : '', einheit: eh || 'Personen', mengeVorlage: passt ? '' : roh, quelle: r.quelle || '', zeiten,
+    return { id: uid(), sprache: r.sprache || '', name: S.name || r.name || '', kat: S.kat, menge: passt ? r.menge : '', einheit: eh || 'Personen', mengeVorlage: passt ? '' : roh, quelle: r.quelle || '', zeiten,
       notizen: [...(r.hinweise || []), ...(roh && !passt ? ['Menge laut Vorlage: ' + roh] : [])].join('\n'), zutaten: r.zutaten.map(zeile), schritte: r.schritte.map(zeile), nw: r.naehrwerte || null, hand: { g100: {}, portion: {} }, hoch: [] };
   }
   const unklar = x => !!x.grund && !x.ok;
@@ -358,6 +358,7 @@ const KI = (() => {
       ${S.orig ? `<div class="vorlage" id="vorlage" tabindex="0" aria-label="Originalvorlage">${S.fotos.map((f, i) => `<div class="seite"><img src="${f.url}" alt="Originalseite ${i + 1}">${S.ort && S.ort.seite === i + 1 ? `<span class="marke" style="top:${S.ort.oben}%"></span>` : ''}</div>`).join('')}</div>` : ''}
       <div class="streifen"><button class="textbtn" data-ki="orig">Original ${S.orig ? 'ausblenden' : 'einblenden'}</button><button class="textbtn" data-ki="gross">Groß ansehen</button></div></header>
       <main class="content">
+      ${p.sprache ? `<p class="hint" id="p-sprache" style="margin:0">Übersetzt aus: ${esc(p.sprache)}. Bitte mit dem Original vergleichen. Umrechnungen in Klammern sind ungefähr.</p>` : ''}
       ${gruppe('Zutaten', `<div class="card">${p.zutaten.map((x, i) => zl(x, 'zutaten', i)).join('')}</div>${unter('zutaten', 'Zutat')}`)}
       ${gruppe('Zubereitung', `<div class="card">${p.schritte.map((x, i) => zl(x, 'schritte', i)).join('')}</div>${unter('schritte', 'Schritt')}`)}
       ${gruppe('Angaben', `<div class="card"><div class="field"><label for="p-name">Name</label><input id="p-name" data-kif="name" value="${esc(p.name)}"></div>

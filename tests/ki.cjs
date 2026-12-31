@@ -108,6 +108,16 @@ const T = {
     assert.deepEqual(e.milch, { qty: 'knapp 500 ml', rest: 'Milch' }); assert.equal(e.butter.qty, ''); assert.equal(e.rund, 'knapp ¼ l Milch');
     assert.deepEqual(e.schritte, [['500 g Mehl', 'knapp ¼ l Milch'], ['1 Ei', 'etwas Butter'], []]); assert.deepEqual(e.back, [true, false, false]); assert.match(e.nw, /Salz<\/th><td>unbekannt/); await ruhig(x);
   },
+  async 'Übersetztes Rezept: Hinweis, Umrechnung wächst mit, Fahrenheit stört die Anzeige nicht'() {
+    const z = text => ({ text, unsicher: false, grund: null, vorschlaege: [], stelle: null });
+    const rezept = { sprache: 'Englisch', name: 'Apfelkuchen (Apple Pie)', menge: null, einheit: null, quelle: null, hinweise: [], zeiten: {}, zutaten: [z('6 cups Äpfel, in Scheiben (etwa 700 g)'), z('2 EL Mehl')], schritte: [z('Äpfel und Mehl mischen.'), z('Bei 425 °F (etwa 220 °C) 15 Minuten backen. Auf 350 °F (etwa 175 °C) herunterschalten und 35–40 Minuten backen.')], naehrwerte: null };
+    const x = await app({ antwort: [200, [{ phase: 'ki' }, { ergebnis: { rezept } }]] }); const { page, d } = x;
+    await fotos(page); await los(page); await pruef(page); assert.match(await page.innerText('#p-sprache'), /Übersetzt aus: Englisch/); await bild(page, '13-uebersetzt');
+    await page.getByRole('button', { name: 'Übernehmen' }).click(); await page.locator('.rtitle').waitFor(); await gespeichert(page); assert.equal(await page.innerText('.rtitle'), 'Apfelkuchen (Apple Pie)'); await bild(page, '14-uebersetzt');
+    const e = await page.evaluate(() => { const t = '6 cups Äpfel, in Scheiben (etwa 700 g)', r = Object.values(view.recipes).find(y => /Apple/.test(y.name)); return { a: ingParts(t), b: ingParts(t, 2), c: ingParts('¾ cup Zucker (etwa 150 g)', 2), alt: ingParts('2 Dosen Tomaten (etwa 400 g)', 2).rest, rund: ingJoin(ingSplit(t)), gar: garList(r.steps)[1], heiz: JSON.stringify(preheat(r.steps)) }; });
+    assert.deepEqual(e.a, { qty: '6 cups', rest: 'Äpfel, in Scheiben (etwa 700 g)' }); assert.deepEqual(e.b, { qty: '12 cups', rest: 'Äpfel, in Scheiben (etwa 1.400 g)' }); assert.deepEqual(e.c, { qty: '1½ cup', rest: 'Zucker (etwa 300 g)' }); assert.equal(e.alt, 'Tomaten (etwa 400 g)');
+    assert.equal(e.rund, '6 cups Äpfel, in Scheiben (etwa 700 g)'); assert.equal(e.gar[0].temp, '220 → 175 °C'); assert.doesNotMatch(e.heiz, /425|350/); await ruhig(x);
+  },
   async 'Offline: nichts senden, Entwurf bleibt, später übernehmen; Hochladefehler legt kein halbes Rezept an'() {
     const x = await app(); const { page, d, ctx } = x;
     await fotos(page); await ctx.setOffline(true); await los(page); await page.getByRole('heading', { name: 'Kein Internet' }).waitFor(); assert.deepEqual(d.ki, []); await ctx.setOffline(false);
