@@ -51,3 +51,11 @@ Der Browsertest mit Chromium und simuliertem Dropbox-Download prüft die Vorscha
 Nur Backofen, Zeit und Thermomix werden eigens angezeigt. Die bisherige automatische Herdkennzeichnung entfällt. Zeitspannen, Sekunden und Bruchteile von Stunden bleiben erkennbar. Keine Änderung gespeicherter Rezepttexte.
 
 Mit Playwright und Chromium prüft `python tests/schritte.py` beide Ansichten. Eine lokale Rezeptdatei als optionales Argument ermöglicht zusätzlich die Prüfung aller gespeicherten Schritte ohne Dropbox-Zugriff.
+
+## V69 · KI-Import für Fotos und Handschrift (Testversion, nicht veröffentlicht)
+
+- Rückfallstand ist V68, Zweig `sicherung-v68-20261231`. V69 liegt nur im Entwicklungszweig und auf der getrennten Testadresse.
+- `ki.js` und `ki.css` enthalten den KI-Import. In `app.js` stehen nur die Anschlüsse. Ohne den Schalter „Rezepte mit KI auslesen“ gibt es keine Verbindung zum KI-Dienst und „Neues Rezept“ sieht aus wie bisher.
+- An der Adresse `rezepte-test.…` arbeitet die App mit einer Kopie (`/rezepte-test.json`, `/rezepte-test/`). Schreiben und Löschen außerhalb davon ist gesperrt.
+- „Neues Rezept“ behält Getipptes, wenn der Abgleich im Hintergrund neu zeichnet.
+- Prüfen: `node tests/import.cjs` und `node tests/ki.cjs` (Playwright für Node nötig, Dropbox und KI-Dienst sind nachgestellt).

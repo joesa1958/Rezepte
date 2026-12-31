@@ -1,0 +1,495 @@
+{
+ "plaetzchen": {
+  "name": "Zimtplätzchen <b>Oma</b>",
+  "menge": "40",
+  "einheit": "Stück",
+  "quelle": "Heft von Oma",
+  "zeiten": {
+   "arbeit": {
+    "minuten": null,
+    "text": "20 Min. + 15 Min.",
+    "unsicher": true,
+    "grund": "Mehrere Zeiten: nacheinander oder gleichzeitig?",
+    "auswahl": [
+     {
+      "minuten": 35,
+      "text": "Nacheinander: 35 Min."
+     },
+     {
+      "minuten": 20,
+      "text": "Gleichzeitig: 20 Min."
+     }
+    ]
+   },
+   "garen": {
+    "minuten": 12,
+    "text": "10–12 Min.",
+    "unsicher": false,
+    "grund": null,
+    "auswahl": []
+   },
+   "ruhe": {
+    "minuten": 60,
+    "text": "1 Stunde",
+    "unsicher": false,
+    "grund": null,
+    "auswahl": []
+   },
+   "gesamt": null
+  },
+  "hinweise": [
+   "Schmecken nach einer Woche besser.",
+   "In der Dose lagern."
+  ],
+  "zutaten": [
+   {
+    "text": "Für den Teig",
+    "unsicher": false,
+    "grund": null,
+    "vorschlaege": [],
+    "stelle": null,
+    "kopf": true
+   },
+   {
+    "text": "250 g Mehl",
+    "unsicher": false,
+    "grund": null,
+    "vorschlaege": [],
+    "stelle": null
+   },
+   {
+    "text": "125 g Butter",
+    "unsicher": true,
+    "grund": "Mittlere Ziffer schlecht lesbar",
+    "vorschlaege": [
+     "125 g Butter",
+     "175 g Butter"
+    ],
+    "stelle": {
+     "seite": 1,
+     "oben": 40
+    }
+   },
+   {
+    "text": "100 g Zucker",
+    "unsicher": false,
+    "grund": null,
+    "vorschlaege": [],
+    "stelle": null
+   },
+   {
+    "text": "1 TL Zimt",
+    "unsicher": true,
+    "grund": "TL oder EL?",
+    "vorschlaege": [],
+    "stelle": {
+     "seite": 1,
+     "oben": 70
+    }
+   },
+   {
+    "text": "1 Prise Salz",
+    "unsicher": false,
+    "grund": null,
+    "vorschlaege": [],
+    "stelle": null
+   }
+  ],
+  "schritte": [
+   {
+    "text": "Alles verkneten, 1 Stunde kalt stellen.",
+    "unsicher": false,
+    "grund": null,
+    "vorschlaege": [],
+    "stelle": null
+   },
+   {
+    "text": "Bei 175 Grad 10–12 Min. backen.",
+    "unsicher": false,
+    "grund": null,
+    "vorschlaege": [],
+    "stelle": null
+   }
+  ],
+  "naehrwerte": {
+   "je": {
+    "g100": {
+     "kcal": {
+      "wert": 510,
+      "herkunft": "geschaetzt"
+     },
+     "e": {
+      "wert": 6.1,
+      "herkunft": "geschaetzt"
+     },
+     "f": {
+      "wert": 25,
+      "herkunft": "geschaetzt"
+     },
+     "kh": {
+      "wert": 65,
+      "herkunft": "geschaetzt"
+     },
+     "z": {
+      "wert": 24,
+      "herkunft": "geschaetzt"
+     },
+     "b": {
+      "wert": 2.3,
+      "herkunft": "geschaetzt"
+     },
+     "s": null,
+     "w": {
+      "wert": 0.9,
+      "herkunft": "geschaetzt"
+     }
+    },
+    "portion": {
+     "kcal": {
+      "wert": 55,
+      "herkunft": "original"
+     },
+     "e": {
+      "wert": 0.6,
+      "herkunft": "geschaetzt"
+     },
+     "f": {
+      "wert": 2.7,
+      "herkunft": "geschaetzt"
+     },
+     "kh": {
+      "wert": 7,
+      "herkunft": "geschaetzt"
+     },
+     "z": {
+      "wert": 2.6,
+      "herkunft": "geschaetzt"
+     },
+     "b": {
+      "wert": 0.3,
+      "herkunft": "geschaetzt"
+     },
+     "s": null,
+     "w": {
+      "wert": 0.1,
+      "herkunft": "geschaetzt"
+     }
+    }
+   },
+   "original": [
+    {
+     "bezug": "portion",
+     "naehrwert": "kcal",
+     "text": "55 kcal",
+     "wert": 55,
+     "unsicher": false
+    }
+   ],
+   "gramm": 428,
+   "verlust": 10,
+   "portionen": 40,
+   "offen": [],
+   "fehlt": [],
+   "salzOffen": true,
+   "zeilen": [
+    {
+     "zeile": 2,
+     "gramm": 250,
+     "art": "angabe",
+     "je100": {
+      "kcal": 340,
+      "e": 10,
+      "f": 1,
+      "kh": 71,
+      "z": 1,
+      "b": 4,
+      "s": 0,
+      "w": 13
+     }
+    },
+    {
+     "zeile": 3,
+     "gramm": 125,
+     "art": "angabe",
+     "je100": {
+      "kcal": 741,
+      "e": 0.7,
+      "f": 83,
+      "kh": 0.6,
+      "z": 0.6,
+      "b": 0,
+      "s": 0,
+      "w": 15
+     }
+    },
+    {
+     "zeile": 4,
+     "gramm": 100,
+     "art": "angabe",
+     "je100": {
+      "kcal": 400,
+      "e": 0,
+      "f": 0,
+      "kh": 100,
+      "z": 100,
+      "b": 0,
+      "s": 0,
+      "w": 0
+     }
+    }
+   ]
+  }
+ },
+ "butter175": {
+  "g100": {
+   "kcal": {
+    "wert": 540,
+    "herkunft": "geschaetzt"
+   },
+   "e": {
+    "wert": 5.6,
+    "herkunft": "geschaetzt"
+   },
+   "f": {
+    "wert": 31,
+    "herkunft": "geschaetzt"
+   },
+   "kh": {
+    "wert": 59,
+    "herkunft": "geschaetzt"
+   },
+   "z": {
+    "wert": 22,
+    "herkunft": "geschaetzt"
+   },
+   "b": {
+    "wert": 2.1,
+    "herkunft": "geschaetzt"
+   },
+   "s": null,
+   "w": {
+    "wert": 1.3,
+    "herkunft": "geschaetzt"
+   }
+  },
+  "portion": {
+   "kcal": {
+    "wert": 55,
+    "herkunft": "original"
+   },
+   "e": {
+    "wert": 0.7,
+    "herkunft": "geschaetzt"
+   },
+   "f": {
+    "wert": 3.7,
+    "herkunft": "geschaetzt"
+   },
+   "kh": {
+    "wert": 7,
+    "herkunft": "geschaetzt"
+   },
+   "z": {
+    "wert": 2.6,
+    "herkunft": "geschaetzt"
+   },
+   "b": {
+    "wert": 0.3,
+    "herkunft": "geschaetzt"
+   },
+   "s": null,
+   "w": {
+    "wert": 0.2,
+    "herkunft": "geschaetzt"
+   }
+  }
+ },
+ "luecke": {
+  "name": "Zimtplätzchen <b>Oma</b>",
+  "menge": "4–6",
+  "einheit": "Personen",
+  "quelle": "Heft von Oma",
+  "zeiten": {
+   "arbeit": {
+    "minuten": null,
+    "text": "20 Min. + 15 Min.",
+    "unsicher": true,
+    "grund": "Mehrere Zeiten: nacheinander oder gleichzeitig?",
+    "auswahl": [
+     {
+      "minuten": 35,
+      "text": "Nacheinander: 35 Min."
+     },
+     {
+      "minuten": 20,
+      "text": "Gleichzeitig: 20 Min."
+     }
+    ]
+   },
+   "garen": {
+    "minuten": 12,
+    "text": "10–12 Min.",
+    "unsicher": false,
+    "grund": null,
+    "auswahl": []
+   },
+   "ruhe": {
+    "minuten": 60,
+    "text": "1 Stunde",
+    "unsicher": false,
+    "grund": null,
+    "auswahl": []
+   },
+   "gesamt": null
+  },
+  "hinweise": [
+   "Schmecken nach einer Woche besser.",
+   "In der Dose lagern."
+  ],
+  "zutaten": [
+   {
+    "text": "Für den Teig",
+    "unsicher": false,
+    "grund": null,
+    "vorschlaege": [],
+    "stelle": null,
+    "kopf": true
+   },
+   {
+    "text": "250 g Mehl",
+    "unsicher": false,
+    "grund": null,
+    "vorschlaege": [],
+    "stelle": null
+   },
+   {
+    "text": "Butter",
+    "unsicher": false,
+    "grund": null,
+    "vorschlaege": [],
+    "stelle": null
+   },
+   {
+    "text": "100 g Zucker",
+    "unsicher": false,
+    "grund": null,
+    "vorschlaege": [],
+    "stelle": null
+   },
+   {
+    "text": "1 TL Zimt",
+    "unsicher": true,
+    "grund": "TL oder EL?",
+    "vorschlaege": [],
+    "stelle": {
+     "seite": 1,
+     "oben": 70
+    }
+   },
+   {
+    "text": "1 Prise Salz",
+    "unsicher": false,
+    "grund": null,
+    "vorschlaege": [],
+    "stelle": null
+   }
+  ],
+  "schritte": [
+   {
+    "text": "Alles verkneten, 1 Stunde kalt stellen.",
+    "unsicher": false,
+    "grund": null,
+    "vorschlaege": [],
+    "stelle": null
+   },
+   {
+    "text": "Bei 175 Grad 10–12 Min. backen.",
+    "unsicher": false,
+    "grund": null,
+    "vorschlaege": [],
+    "stelle": null
+   }
+  ],
+  "naehrwerte": {
+   "je": {
+    "g100": null,
+    "portion": {
+     "kcal": {
+      "wert": 55,
+      "herkunft": "original"
+     },
+     "e": null,
+     "f": null,
+     "kh": null,
+     "z": null,
+     "b": null,
+     "s": null,
+     "w": null
+    }
+   },
+   "original": [
+    {
+     "bezug": "portion",
+     "naehrwert": "kcal",
+     "text": "55 kcal",
+     "wert": 55,
+     "unsicher": false
+    }
+   ],
+   "gramm": null,
+   "verlust": 10,
+   "portionen": null,
+   "offen": [
+    3
+   ],
+   "fehlt": [
+    {
+     "zeile": 3,
+     "je100": {
+      "kcal": 741,
+      "e": 0.7,
+      "f": 83,
+      "kh": 0.6,
+      "z": 0.6,
+      "b": 0,
+      "s": 0,
+      "w": 15
+     }
+    }
+   ],
+   "salzOffen": true,
+   "zeilen": [
+    {
+     "zeile": 2,
+     "gramm": 250,
+     "art": "angabe",
+     "je100": {
+      "kcal": 340,
+      "e": 10,
+      "f": 1,
+      "kh": 71,
+      "z": 1,
+      "b": 4,
+      "s": 0,
+      "w": 13
+     }
+    },
+    {
+     "zeile": 4,
+     "gramm": 100,
+     "art": "angabe",
+     "je100": {
+      "kcal": 400,
+      "e": 0,
+      "f": 0,
+      "kh": 100,
+      "z": 100,
+      "b": 0,
+      "s": 0,
+      "w": 0
+     }
+    }
+   ]
+  }
+ }
+}

@@ -3,10 +3,13 @@
 'use strict';
 
 const DROPBOX_APP_KEY = '9wwhq5jwa3tjcf4';
-const DATA_PATH = '/rezepte.json';
-const PHOTO_DIR = '/rezepte';
+/* Testversion (eigene Adresse „rezepte-test…“): arbeitet nur mit einer Kopie. Die echte Datei wird einmal gelesen, nie geschrieben. */
+const TEST = /^rezepte-test\./.test(location.hostname);
+const ECHT_PATH = '/rezepte.json';
+const DATA_PATH = TEST ? '/rezepte-test.json' : ECHT_PATH;
+const PHOTO_DIR = TEST ? '/rezepte-test' : '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 68;
+const APP_VERSION = 69;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -227,6 +230,8 @@ function commit(op, noRender) {
 const auth = { refresh: lsGet('refresh', null), access: null, exp: 0 };
 const connected = () => !!auth.refresh;
 const redirectUri = () => location.origin + location.pathname;
+// Rückleitung nur an der bei Dropbox eingetragenen Adresse, sonst Anmeldung mit Code
+const mitRueckweg = () => !isStandalone() && location.origin === 'https://joesa1958.github.io';
 const isStandalone = () => window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 function b64url(buf) { return btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
 async function pkce() {
@@ -296,11 +301,15 @@ async function dbxDownload(path = DATA_PATH) {
   if (!rev && path === DATA_PATH) throw new Error('Dropbox-Revision fehlt. Erneut abrufen.');
   return { data, rev };
 }
+/* Testversion: Ändern und Löschen nur im eigenen Testordner */
+function nurTest(path) { if (TEST && path !== DATA_PATH && !String(path).toLowerCase().startsWith(PHOTO_DIR + '/')) throw new Error('Testversion: echte Daten bleiben unverändert'); }
 async function dbxApi(ep, body) {
+  if (!/get_temporary_link$/.test(ep)) nurTest(body.to_path || body.path);
   const r = await fetch('https://api.dropboxapi.com/2/' + ep, { method: 'POST', headers: { Authorization: 'Bearer ' + await accessToken(), 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   if (!r.ok) throw new Error('Dropbox (' + r.status + ')'); return r.json();
 }
 async function dbxPutFile(path, blob) {
+  nurTest(path);
   const r = await fetch('https://content.dropboxapi.com/2/files/upload', { method: 'POST',
     headers: { Authorization: 'Bearer ' + await accessToken(), 'Content-Type': 'application/octet-stream', 'Dropbox-API-Arg': dbxArg({ path, mode: 'add', autorename: true, mute: true }) }, body: blob });
   if (!r.ok) throw new Error('Hochladen fehlgeschlagen (' + r.status + ')'); return r.json();
@@ -331,7 +340,9 @@ async function sync(manual) {
         if (!sent) {
           const remote = await dbxDownload();
           if (remote) { if (remote.rev !== store.rev) { store.base = ensureDoc(remote.data); store.rev = remote.rev; } }
-          else { if (store.rev) throw new Error('Datenbank vorübergehend nicht verfügbar.'); const up = await dbxUpload(computeView(), null); if (up.conflict) continue; store.base = computeView(); store.rev = up.rev; }
+          else { if (store.rev) throw new Error('Datenbank vorübergehend nicht verfügbar.');
+            if (TEST) { const echt = await dbxDownload(ECHT_PATH); if (echt) { store.base = ensureDoc(echt.data); view = computeView(); } }
+            const up = await dbxUpload(computeView(), null); if (up.conflict) continue; store.base = computeView(); store.rev = up.rev; }
           break;
         }
         const up = await dbxUpload(computeView(), store.rev);
@@ -362,7 +373,7 @@ async function sync(manual) {
       if (manual) toast(store.status === 'offline' ? 'Offline – Änderungen bleiben gespeichert' : store.error);
     } finally {
       persist(); view = computeView(); syncing = null;
-      if (!typing()) render(); else renderStatus();
+      if (!typing() && route().v !== 'ki') render(); else renderStatus(); // in der Prüfansicht nichts unter den Fingern neu zeichnen
       if (syncAgain) { syncAgain = false; scheduleSync(); }
     }
   })();
@@ -390,7 +401,7 @@ function photoSrc(path) {
   if (!photoBusy.has(path) && connected()) {
     photoBusy.add(path);
     dbxApi('files/get_temporary_link', { path })
-      .then(j => { photoMem.set(path, { url: j.link, exp: Date.now() + 3.5 * 3600e3 }); photoBusy.delete(path); if (!typing()) render(); })
+      .then(j => { photoMem.set(path, { url: j.link, exp: Date.now() + 3.5 * 3600e3 }); photoBusy.delete(path); if (!typing() && route().v !== 'ki') render(); })
       .catch(() => { setTimeout(() => photoBusy.delete(path), 60000); });
   }
   return '';
@@ -869,6 +880,7 @@ function route() {
   if (h[0] === 'rezept' && view.recipes[h[1]]) return { v: h[2] === 'bearbeiten' ? 'edit' : h[2] === 'kochen' ? 'cook' : 'recipe', id: h[1] };
   if (h[0] === 'kategorien') return { v: 'cats' };
   if (h[0] === 'neu') return { v: 'new', id: h[1] || '' };
+  if (h[0] === 'ki') return { v: 'ki' };
   if (h[0] === 'einstellungen') return { v: 'settings' };
   return { v: 'home' };
 }
@@ -908,7 +920,7 @@ function homeBody() {
   // kleine Kacheln: „Zum Weiterkochen“ (angefangen, nur dieses Gerät) und „Demnächst geplant“
   const tiles = (title, list, act) => list.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">${title}</span></div>
       <div class="recent">${list.map(r => `<a class="rcard" href="#/rezept/${encodeURIComponent(r.id)}${act ? '/kochen" data-act="' + act + '" data-id="' + esc(r.id) : ''}">${thumb(r, 'rphoto')}<span class="rname">${esc(r.name)}</span></a>`).join('')}</div></section>` : '';
-  return `${tiles('Zum Weiterkochen', weiter, 'cookResume')}${tiles('Demnächst geplant', planned)}
+  return `${KI.karte()}${tiles('Zum Weiterkochen', weiter, 'cookResume')}${tiles('Demnächst geplant', planned)}
     <section class="group"><div class="grouphead"><span class="grouptitle">Kategorien</span></div>
       <div class="catgrid">${view.cats.map(c => { const [bg, fg] = FARBEN[c.color] || FARBEN.grau, n = recipesIn(c.id).length;
         return `<a class="cattile" href="#/kategorie/${encodeURIComponent(c.id)}"><span class="catdot" style="background:${bg};color:${fg}">${katSvg(symName(c))}</span><span class="catname">${esc(c.name).replace(/(Camper)(küche)|(Aufbau)(kost)/gi, word => word.slice(0,6) + '\u00ad' + word.slice(6))}</span><span class="catn">${n || ''}</span></a>`; }).join('')}
@@ -1065,7 +1077,7 @@ async function pastePhoto(id) {
 function isoDay(iso) { const d = new Date(iso); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 async function copyRecipe(id) {
   const r = view.recipes[id]; if (!r) return;
-  const nid = uid(), { cooked, created, updated, pos, photo, pdf, ...rest } = clone(r);
+  const nid = uid(), { cooked, created, updated, pos, photo, pdf, originals, ...rest } = clone(r);
   commit({ t: 'setRecipe', id: nid, patch: { ...rest, id: nid, name: (r.name || 'Rezept') + ' (Kopie)' } }, true);
   lastEdit = nid; location.hash = '#/rezept/' + encodeURIComponent(nid) + '/bearbeiten';
   toast('Kopie angelegt');
@@ -1075,6 +1087,12 @@ async function copyRecipe(id) {
       const m = res.metadata || res, np = m.path_display || m.path_lower; if (np) { commit({ t: 'setRecipe', id: nid, patch: { [f]: np } }, true); render(); }
     } catch (e) { toast((f === 'photo' ? 'Foto' : 'PDF') + ' konnte nicht mitkopiert werden'); }
   }
+  const neu = [];
+  for (const path of originals || []) {
+    try { const res = await dbxApi('files/copy_v2', { from_path: path, to_path: `${PHOTO_DIR}/${nid}/${path.split('/').pop()}`, autorename: true }), m = res.metadata || res; neu.push(m.path_display || m.path_lower); }
+    catch (e) { toast('Ein Originalfoto konnte nicht mitkopiert werden'); }
+  }
+  if (neu.length) { commit({ t: 'setRecipe', id: nid, patch: { originals: neu } }, true); if (!typing()) render(); }
 }
 async function attachPdf(id, file) { // PDF unverändert ablegen, nichts auslesen
   const old = (view.recipes[id] || {}).pdf;
@@ -1096,13 +1114,19 @@ function noteHtml(text) { // Notiz: Zeilen „Name: Wert“ (ab 3 hintereinander
   flushTab(); flushText();
   return out.join('');
 }
-/* Nährwerte (ca.-Werte aus Nährwerttabellen): r.nutrition = { g100: {kcal,e,f,kh}, port: {kcal,e,f,kh}, gPort } */
+/* Nährwerte: r.nutrition = { g100: {kcal,e,f,kh,z,b,s,w}, port: {…}, gPort, src: { g100: {kcal:'o'|'b'|'s'|'h'}, port } }
+   src = Herkunft (Original, berechnet, geschätzt, von Hand); fehlt bei älteren Rezepten */
+const nutZahl = (o, k) => !o || o[k] == null ? '' : k === 'kcal' ? Math.round(o[k]).toLocaleString('de-DE') + ' kcal' : String(k === 's' ? Math.round(o[k] * 100) / 100 : Math.round(o[k] * 10) / 10).replace('.', ',') + ' g';
+const nutZeilen = n => KI.WERTE.filter(([k]) => ['kcal', 'e', 'f', 'kh'].includes(k) || n.g100?.[k] != null || n.port?.[k] != null);
+function nutHerkunft(n, g) { // häufigste Herkunft steht im Kopf, Abweichungen an der Zahl
+  const l = Object.values(n.src?.[g] || {}), haupt = l.sort((a, b) => l.filter(x => x === b).length - l.filter(x => x === a).length)[0] || '';
+  return { haupt: KI.HERKUNFT[haupt] || '', bei: k => { const h = n.src?.[g]?.[k]; return h && h !== haupt ? KI.HERKUNFT[h] || '' : ''; } };
+}
 function naehrHtml(r) {
   const n = r.nutrition; if (!n || !(n.g100 || n.port)) return '';
   const pw = n.port ? ('je ' + (MENGE1[r.yieldUnit || 'Personen'] || r.yieldUnit || 'Portion').replace(/^Person$/, 'Portion') + (n.gPort ? ` (${n.gPort.toLocaleString('de-DE')} g)` : '')) : '';
-  const z = (o, k) => o && o[k] != null ? (k === 'kcal' ? Math.round(o[k]).toLocaleString('de-DE') + ' kcal' : String(Math.round(o[k] * 10) / 10).replace('.', ',') + ' g') : '';
-  const row = (lab, k) => k === 'b' && n.g100?.b == null && n.port?.b == null ? '' : `<tr><th>${lab}</th>${n.g100 ? `<td>${z(n.g100, k)}</td>` : ''}${n.port ? `<td>${z(n.port, k)}</td>` : ''}</tr>`;
-  return `<section class="group"><div class="grouphead"><span class="grouptitle">Nährwerte</span></div><div class="card naehr"><table><thead><tr><th></th>${n.g100 ? '<th>je 100 g</th>' : ''}${n.port ? `<th>${esc(pw)}</th>` : ''}</tr></thead><tbody>${row('Energie', 'kcal')}${row('Eiweiß', 'e')}${row('Fett', 'f')}${row('Kohlenhydrate', 'kh')}${row('Ballaststoffe', 'b')}</tbody></table><div class="hint">Ungefähre Werte. Ändern oder löschen im Bearbeiten (Stift).</div></div></section>`;
+  const sp = [['g100', 'je 100 g'], ['port', pw]].filter(([g]) => n[g]).map(([g, t]) => [g, t, nutHerkunft(n, g)]);
+  return `<section class="group"><div class="grouphead"><span class="grouptitle">Nährwerte</span></div><div class="card naehr"><table><thead><tr><th></th>${sp.map(([, t, h]) => `<th>${esc(t)}${h.haupt ? `<small>${h.haupt}</small>` : ''}</th>`).join('')}</tr></thead><tbody>${nutZeilen(n).map(([k, lab]) => `<tr><th>${lab}</th>${sp.map(([g, , h]) => `<td>${nutZahl(n[g], k)}${h.bei(k) && n[g][k] != null ? `<small>${h.bei(k)}</small>` : ''}</td>`).join('')}</tr>`).join('')}</tbody></table><div class="hint">${n.src ? '' : 'Ungefähre Werte. '}Ändern oder löschen im Bearbeiten (Stift).</div></div></section>`;
 }
 /* Nährwerte im Bearbeiten: selbst eintragen/ändern (z. B. aus FDDB) oder löschen */
 function naehrEdit(r) {
@@ -1110,7 +1134,7 @@ function naehrEdit(r) {
   const v = (o, k) => o && o[k] != null ? String(o[k]).replace('.', ',') : '';
   const row = (lab, k, unit) => `<tr><th>${lab} <span class="hint">${unit}</span></th>${['g100', 'port'].map(g => `<td><input data-nut="${g}.${k}" inputmode="decimal" value="${esc(v(n[g], k))}" aria-label="${lab} ${g === 'g100' ? 'je 100 g' : 'je ' + pw}"></td>`).join('')}</tr>`;
   return `<section class="group"><div class="grouphead"><span class="grouptitle">Nährwerte</span></div>
-    <div class="card naehr naehredit"><table><thead><tr><th></th><th>je 100 g</th><th>je ${esc(pw.replace(/^Person$/, 'Portion'))}</th></tr></thead><tbody>${row('Energie', 'kcal', 'kcal')}${row('Eiweiß', 'e', 'g')}${row('Fett', 'f', 'g')}${row('Kohlenhydrate', 'kh', 'g')}${row('Ballaststoffe', 'b', 'g')}</tbody></table>
+    <div class="card naehr naehredit"><table><thead><tr><th></th><th>je 100 g</th><th>je ${esc(pw.replace(/^Person$/, 'Portion'))}</th></tr></thead><tbody>${KI.WERTE.map(([k, lab, u]) => row(lab, k, u)).join('')}</tbody></table>
     ${r.nutrition ? '<button class="textbtn danger" data-act="nutDel">Nährwerte löschen</button>' : '<div class="hint">Leer lassen, wenn du keine Werte willst.</div>'}</div></section>`;
 }
 /* Rezept als PDF: mit jsPDF (lib/) im Browser erzeugen und über das Teilen-Menü weitergeben
@@ -1144,7 +1168,7 @@ async function recipePdf(id) {
   const kopf = t => { y += 4; platz(14); text(t.toUpperCase(), L, W, 9, 'bold', [110, 110, 100]); y += 1.5; doc.setDrawColor(220, 216, 205); doc.line(L, y, L + W, y); y += 2.5; };
   if (foto) { let h = W * foto.h / foto.w, w = W; if (h > 80) { h = 80; w = h * foto.w / foto.h; } doc.addImage(foto.url, 'JPEG', L, y, w, h); y += h + 6; }
   text(r.name || 'Rezept', L, W, 20, 'bold', [28, 36, 33], .5); y += 1;
-  if (!note && zeitenListe(r).length) text(zeitenListe(r).map(([a, b]) => a + ': ' + fmtDauer(b)).join('   ·   '), L, W, 10, 'normal', [90, 90, 85]);
+  if (!note && zeitenListe(r).length) text(zeitenListe(r).map(([a, b, t]) => a + ': ' + (t || fmtDauer(b))).join('   ·   '), L, W, 10, 'normal', [90, 90, 85]);
   if (!note && r.serves) text(`Für ${n} ${mengeWort(r, n)}`, L, W, 11, 'normal', [90, 90, 85]);
   if (!note && r.ingredients.length) {
     kopf('Zutaten');
@@ -1163,14 +1187,17 @@ async function recipePdf(id) {
   const nw = r.nutrition;
   if (!note && nw && (nw.g100 || nw.port)) {
     kopf('Nährwerte (ca.)');
-    const sp = [L + 60, L + 110], z = (o, key) => o && o[key] != null ? (key === 'kcal' ? Math.round(o[key]) + ' kcal' : String(Math.round(o[key] * 10) / 10).replace('.', ',') + ' g') : '';
+    const sp = [L + 60, L + 110];
     const pw = 'je ' + (MENGE1[r.yieldUnit || 'Personen'] || r.yieldUnit || 'Portion').replace(/^Person$/, 'Portion');
     doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(110, 110, 100); platz(6);
     if (nw.g100) doc.text('je 100 g', sp[0], y + 4, { align: 'right' }); if (nw.port) doc.text(pdfTxt(pw), sp[1], y + 4, { align: 'right' }); y += 6;
-    [['Energie', 'kcal'], ['Eiweiß', 'e'], ['Fett', 'f'], ['Kohlenhydrate', 'kh'], ['Ballaststoffe', 'b']].forEach(([lab, key]) => {
+    const hk = { g100: nutHerkunft(nw, 'g100'), port: nutHerkunft(nw, 'port') }, z = (g, key) => nutZahl(nw[g], key) + (hk[g].bei(key) && nw[g]?.[key] != null ? ' *' : '');
+    nutZeilen(nw).forEach(([key, lab]) => {
       platz(6); doc.setFont('helvetica', 'normal'); doc.setFontSize(11); doc.setTextColor(28, 36, 33); doc.text(pdfTxt(lab), L, y + 4);
-      doc.setFont('helvetica', 'bold'); if (nw.g100) doc.text(z(nw.g100, key), sp[0], y + 4, { align: 'right' }); if (nw.port) doc.text(z(nw.port, key), sp[1], y + 4, { align: 'right' }); y += 6;
+      doc.setFont('helvetica', 'bold'); if (nw.g100) doc.text(z('g100', key), sp[0], y + 4, { align: 'right' }); if (nw.port) doc.text(z('port', key), sp[1], y + 4, { align: 'right' }); y += 6;
     });
+    const quellen = [['je 100 g', 'g100'], [pw, 'port']].filter(([, g]) => nw[g] && hk[g].haupt).map(([t, g]) => { const ab = nutZeilen(nw).filter(([k]) => hk[g].bei(k) && nw[g][k] != null).map(([k, lab]) => lab + ' ' + hk[g].bei(k)); return `${t}: ${hk[g].haupt}${ab.length ? ' (* ' + ab.join(', ') + ')' : ''}`; });
+    if (quellen.length) text(quellen.join('. ') + '.', L, W, 8.5, 'normal', [110, 110, 100]);
   }
   if (r.notes) { kopf(note ? 'Notiz' : 'Notizen'); text(r.notes, L, W, 10.5); }
   const name = (r.name || 'Rezept').replace(/[\\/:*?"<>|]+/g, ' ').trim() + '.pdf';
@@ -1189,25 +1216,28 @@ async function pdfStart(id) {
   if (await sharePdf(file)) return;
   pdfReady = file; render(); // iPhone braucht für „Teilen“ einen neuen Tipp
 }
-/* Zeiten: r.times = { arbeit, garen, ruhe } in Minuten; Gesamtzeit = Summe */
+/* Zeiten: r.times = { arbeit, garen, ruhe, gesamt } in Minuten; ohne gesamt zählt die App zusammen.
+   Aus dem KI-Import dazu: ohneSumme (nichts zusammenzählen, Zeiten können gleichzeitig laufen) und orig (Wortlaut der Vorlage) */
 const fmtDauer = m => { m = Math.round(m); if (m >= 1440) { const d = Math.round(m / 720) / 2; return String(d).replace('.', ',') + (d === 1 ? ' Tag' : ' Tage'); } const h = Math.floor(m / 60), mi = m % 60; return h ? h + ' Std.' + (mi ? ' ' + mi + ' Min.' : '') : mi + ' Min.'; };
 function zeitenListe(r) {
   const z = r.times; if (!z) return [];
   const l = [];
-  if (z.arbeit) l.push(['Arbeitszeit', z.arbeit]);
-  if (z.garen) l.push([istBacken(r) ? 'Backzeit' : 'Kochzeit', z.garen]);
-  if (z.ruhe) l.push(['Ruhezeit', z.ruhe]);
+  const o = z.orig || {}, wort = k => String(o[k] || '').replace(/^[a-zäöüß]*zeit\s*:?\s*/i, '').slice(0, 40);
+  if (z.arbeit || o.arbeit) l.push(['Arbeitszeit', z.arbeit, wort('arbeit')]);
+  if (z.garen || o.garen) l.push([istBacken(r) ? 'Backzeit' : 'Kochzeit', z.garen, wort('garen')]);
+  if (z.ruhe || o.ruhe) l.push(['Ruhezeit', z.ruhe, wort('ruhe')]);
+  if (z.ohneSumme) { if (z.gesamt || o.gesamt) l.push(['Gesamt', z.gesamt, wort('gesamt')]); return l; }
   const g = (z.arbeit || 0) + (z.garen || 0) + (z.ruhe || 0);
   if (z.gesamt || l.length > 1) l.push(['Gesamt', z.gesamt || g]);
   return l;
 }
 function zeitenHtml(r) {
   const l = zeitenListe(r); if (!l.length) return '';
-  return `<div class="zeiten">${l.map(([k, v]) => `<span class="zeit${k === 'Gesamt' ? ' ges' : ''}"><small>${k}</small><b>${fmtDauer(v)}</b></span>`).join('')}</div>`;
+  return `<div class="zeiten">${l.map(([k, v, t]) => `<span class="zeit${k === 'Gesamt' ? ' ges' : ''}"><small>${k}</small><b>${t ? esc(t) : fmtDauer(v)}</b></span>`).join('')}</div>`;
 }
 function zeitenEdit(r) {
-  const z = r.times || {}, f = (k, lab) => `<div class="field"><label>${lab} (Minuten)</label><input data-zeit="${k}" inputmode="numeric" value="${z[k] || ''}" placeholder="–"></div>`;
-  return `<section class="group"><div class="grouphead"><span class="grouptitle">Zeiten</span></div><div class="card zeitedit">${f('arbeit', 'Arbeitszeit')}${f('garen', istBacken(r) ? 'Backzeit' : 'Kochzeit')}${f('ruhe', 'Ruhezeit')}${f('gesamt', 'Gesamt')}<div class="hint" style="padding:0 16px 12px">Ohne Gesamtangabe summiert die App mehrere Teilzeiten. Leer lassen, wenn es nicht passt.</div></div></section>`;
+  const z = r.times || {}, f = (k, lab) => `<div class="field"><label>${lab} (Minuten)</label><input data-zeit="${k}" inputmode="numeric" value="${z[k] || ''}" placeholder="${esc(z.orig?.[k] || '–')}"></div>`;
+  return `<section class="group"><div class="grouphead"><span class="grouptitle">Zeiten</span></div><div class="card zeitedit">${f('arbeit', 'Arbeitszeit')}${f('garen', istBacken(r) ? 'Backzeit' : 'Kochzeit')}${f('ruhe', 'Ruhezeit')}${f('gesamt', 'Gesamt')}<div class="hint" style="padding:0 16px 12px">${z.ohneSumme ? 'Hier zählt die App nichts zusammen, weil Zeiten gleichzeitig laufen können.' : 'Ohne Gesamtangabe summiert die App mehrere Teilzeiten.'} Leer lassen, wenn es nicht passt.</div></div></section>`;
 }
 function vRecipe(id) {
   const r = view.recipes[id], c = cat(r.cat), k = factor(r), n = servings[id] || r.serves;
@@ -1240,6 +1270,7 @@ function vRecipe(id) {
         ${preheatHtml(steps, phWhen(preheat(steps)))}<ol class="card steplist">${((gl, si) => steps.map((s, i) => { const g = gl[i]; return `<li class="${g ? 'garstep' : ''}"><span class="stepn">${i + 1}</span><span class="stepbody">${stepMarks(g, s)}${stepIngHtml(si[i], k)}<span class="steptext">${linkify(s)}</span></span></li>`; }).join(''))(garList(steps), stepIngs(r))}</ol></section>` : ''}
       ${!note ? naehrHtml(r) : ''}
       ${!note && r.notes ? `<section class="group"><div class="grouphead"><span class="grouptitle">Notizen</span></div><div class="card"><div class="para notes">${linkify(r.notes)}</div></div></section>` : ''}
+      ${KI.originale(r)}
       ${r.pdf && !note ? `<section class="group"><div class="grouphead"><span class="grouptitle">Original</span></div>${pdfCard(r)}</section>` : ''}
       ${r.source && !linkKnopf(r) ? `<section class="group"><div class="grouphead"><span class="grouptitle">Quelle</span></div><div class="card"><a class="row" href="${esc(linkHref(r.source))}" target="_blank" rel="noopener">${I.link}<span class="label">${esc(/^(https?:|www\.)/i.test(r.source) ? linkShort(r.source) : r.source)}</span><span class="chev">${I.chev}</span></a></div></section>` : ''}
       ${!note && !r.ingredients.length && !steps.length && !linkKnopf(r) ? `<div class="card"><div class="empty">Dieses Rezept ist noch leer. Über den Stift oben trägst du Zutaten und Zubereitung ein.</div></div>` : ''}
@@ -1404,12 +1435,12 @@ let cardSlide = '';
 const wheelPos = {};
 
 function vLogin() {
-  const code = isStandalone() || (lsGet('verifier', null) && !lsGet('withRedirect', false));
+  const code = !mitRueckweg() || (lsGet('verifier', null) && !lsGet('withRedirect', false));
   return `<div class="screen"><div class="run" style="justify-content:center;text-align:center;align-items:center;gap:16px">
     <img src="apple-touch-icon.png?v=1" alt="" style="width:96px;height:96px;border-radius:22px">
     <h2 style="margin:0;font-size:26px">Rezepte</h2>
     <p class="sub" style="max-width:320px">Die Rezepte liegen in eurer Dropbox. Ohne Verbindung wird nichts angezeigt.</p>
-    <a class="primary" data-act="login" href="${esc(loginHref(!isStandalone()))}" ${isStandalone() ? 'target="_blank" rel="noopener"' : ''} style="max-width:340px">Verbindung zur Dropbox herstellen</a>
+    <a class="primary" data-act="login" href="${esc(loginHref(mitRueckweg()))}" ${!mitRueckweg() ? 'target="_blank" rel="noopener"' : ''} style="max-width:340px">Verbindung zur Dropbox herstellen</a>
     ${code ? `<form class="field" data-act="code" style="width:100%;max-width:340px;border:0;padding:0"><label for="code">Nach der Anmeldung zeigt Dropbox einen Code. Kopieren und hier einfügen:</label>
       <input id="code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Code einfügen"><button class="secondary" style="margin-top:6px">Code bestätigen</button></form>` : ''}
     <p class="hint" style="max-width:320px">Tipp: In Safari über Teilen › Zum Home-Bildschirm ablegen, dann über das Symbol öffnen und dort verbinden.</p>
@@ -1423,16 +1454,17 @@ function vSettings() {
     <main class="content">
       <section class="group"><div class="grouphead"><span class="grouptitle">Dropbox</span></div>
         <div class="card">
-          <div class="para">${conn ? `<b>Verbunden.</b> ${n} Rezept${n === 1 ? '' : 'e'} liegen in eurer Dropbox unter <b>Apps › Wohnmobil-Checkliste › rezepte.json</b>, die Fotos im Ordner <b>rezepte</b>.`
+          <div class="para">${conn ? `<b>Verbunden.</b> ${n} Rezept${n === 1 ? '' : 'e'} liegen in eurer Dropbox unter <b>Apps › Wohnmobil-Checkliste › ${DATA_PATH.slice(1)}</b>, die Fotos im Ordner <b>${PHOTO_DIR.slice(1)}</b>.`
             : 'Meldet euch auf jedem iPhone einmal mit eurem <b>gemeinsamen Dropbox-Konto</b> an. Danach werden die Rezepte automatisch abgeglichen.'}</div>
           <div class="para" data-status style="display:flex;align-items:center;gap:8px;padding-top:0"></div>
           ${conn ? `<div class="btnrow"><button class="secondary" data-act="refresh">Jetzt abgleichen</button><button class="secondary danger" data-act="logout">Abmelden</button></div>`
-          : `<div class="btnrow"><a class="primary" data-act="login" href="${esc(loginHref(!isStandalone()))}" ${isStandalone() ? 'target="_blank" rel="noopener"' : ''}>Mit Dropbox anmelden</a></div>
-            ${pendingCode || isStandalone() ? `<form class="field" data-act="code"><label for="code">Code von Dropbox:</label>
+          : `<div class="btnrow"><a class="primary" data-act="login" href="${esc(loginHref(mitRueckweg()))}" ${!mitRueckweg() ? 'target="_blank" rel="noopener"' : ''}>Mit Dropbox anmelden</a></div>
+            ${pendingCode || !mitRueckweg() ? `<form class="field" data-act="code"><label for="code">Code von Dropbox:</label>
               <input id="code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Code einfügen"><button class="secondary" style="margin-top:6px">Code bestätigen</button></form>` : ''}`}
         </div>
         ${store.error && conn ? `<p class="hint">Letzter Fehler: ${esc(store.error)}</p>` : ''}
       </section>
+      ${conn ? KI.einstellungen() : ''}
       <section class="group"><div class="grouphead"><span class="grouptitle">Sicherung</span></div>
         <div class="card"><div class="para">Alle Rezepte als Datei sichern oder eine Sicherung zurückspielen (ersetzt alle Rezepte). Fotos bleiben in der Dropbox.</div>
           <div class="btnrow"><button class="secondary" data-act="export">Exportieren</button><button class="secondary" data-act="import">Importieren</button></div>
@@ -1453,10 +1485,14 @@ function render() {
   const r = route(), key = r.v + (r.id || '');
   const sy = key === lastRouteKey ? window.scrollY : 0;
   const html = !connected() ? vLogin() : r.v === 'cat' ? vCat(r.id) : r.v === 'catEdit' ? vCatEdit(r.id) : r.v === 'recipe' ? vRecipe(r.id) : r.v === 'edit' ? vEdit(r.id)
-    : r.v === 'cook' ? vCook(r.id) : r.v === 'cats' ? vCats() : r.v === 'settings' ? vSettings() : r.v === 'new' ? vNew(r.id) : vHome();
+    : r.v === 'cook' ? vCook(r.id) : r.v === 'cats' ? vCats() : r.v === 'settings' ? vSettings() : r.v === 'new' ? vNew(r.id) : r.v === 'ki' ? KI.ansicht() : vHome();
+  // Neues Rezept: Getipptes behalten, wenn der Abgleich im Hintergrund neu zeichnet
+  const getippt = r.v === 'new' && key === lastRouteKey ? [...document.querySelectorAll('[id^="n-"]')] : [], vorlage = $('#vorlage')?.scrollTop;
   const sheet = docPreview?.box.querySelector('.pdf-sheet');
   const left = sheet?.scrollLeft, top = sheet?.scrollTop;
-  $('#app').innerHTML = html;
+  $('#app').innerHTML = (TEST ? '<div class="testband">Testversion. Deine echten Rezepte bleiben unverändert.</div>' : '') + html;
+  getippt.forEach(a => { const n = document.getElementById(a.id); if (!n || a.id === 'n-foto') return; if (a.type === 'file') n.replaceWith(a); else if (a.type === 'checkbox') n.checked = a.checked; else if (a.id === 'n-filename') n.textContent = a.textContent; else if ('value' in a) n.value = a.value; });
+  if (vorlage && key === lastRouteKey && $('#vorlage')) $('#vorlage').scrollTop = vorlage;
   if (docPreview) {
     const slot = $('#pdf-inline');
     if (slot && r.v === 'recipe' && r.id === docPreview.id && view.recipes[r.id]?.pdf === docPreview.path) {
@@ -1467,7 +1503,7 @@ function render() {
   renderStatus(); autosize();
   window.scrollTo(0, sy);
   lastRouteKey = key;
-  wakeLock(r.v === 'cook');
+  wakeLock(r.v === 'cook' || KI.laeuft());
 }
 /* Beim Kochen bleibt der Bildschirm an */
 let lock = null;
@@ -1485,18 +1521,20 @@ let newSrc = 'selbst';
 const NEW_SRC = [['selbst', 'Selbst eintippen'], ['cookidoo', 'Cookidoo'], ['pdf', 'PDF'], ['web', 'Webseite']];
 function vNew(catId) {
   const opts = view.cats.map(c => `<option value="${esc(c.id)}" ${c.id === catId ? 'selected' : ''}>${esc(c.name)}</option>`).join('') + `<option value="" ${cat(catId) ? '' : 'selected'}>Ohne Kategorie</option>`;
+  if (newSrc === 'foto' && !KI.an()) newSrc = 'selbst';
+  const quellen = KI.an() ? [...NEW_SRC, ['foto', 'Foto oder Handschrift']] : NEW_SRC;
   const back = cat(catId) ? '#/kategorie/' + encodeURIComponent(catId) : '#/';
   return `<div class="screen">
     <header class="top">${topBar(back, cat(catId) ? cat(catId).name : 'Rezepte', '')}<h1>Neues Rezept</h1></header>
     <main class="content">
       ${importBusy ? `<div class="card"><div class="empty">${esc(importBusy)}</div></div>` : `
       <div class="card">
-        <div class="field"><label for="n-name">Name</label><input id="n-name" placeholder="z. B. Apfelkuchen" autocomplete="off"></div>
+        <div class="field"><label for="n-name">Name</label><input id="n-name" placeholder="z. B. Apfelkuchen" autocomplete="off" value="${esc(KI.name())}"></div>
         <div class="field"><label for="n-cat">Kategorie</label><select id="n-cat">${opts}</select></div>
       </div>
       <section class="group newsrc" data-src="${newSrc}"><div class="grouphead"><span class="grouptitle">Woher kommt das Rezept?</span></div>
         <div class="card">
-          <div class="field"><div class="srcpick">${NEW_SRC.map(([k, t]) => `<button class="${k === newSrc ? 'on' : ''}" data-act="newSrc" data-src="${k}">${t}</button>`).join('')}</div></div>
+          <div class="field"><div class="srcpick">${quellen.map(([k, t]) => `<button class="${k === newSrc ? 'on' : ''}${k === 'foto' ? ' breit' : ''}" data-act="newSrc" data-src="${k}">${t}</button>`).join('')}</div></div>
           <div class="field src-selbst"><span class="hint" style="padding:0">Nach „Anlegen“ trägst du Zutaten und Schritte selbst ein.</span></div>
           <div class="field src-cookidoo"><label for="n-cook">Cookidoo-Link</label><input id="n-cook" type="url" placeholder="https://cookidoo.de/recipes/…" autocapitalize="off" autocomplete="off">
             <span class="hint" style="padding:0">In Cookidoo beim Rezept auf Teilen › Kopieren, dann hier einfügen. Den Namen übernimmt die App, wenn das Feld oben leer ist.</span></div>
@@ -1504,7 +1542,9 @@ function vNew(catId) {
             <label class="chk"><input type="checkbox" id="n-raw"> Nur ablegen, nicht auslesen (z. B. Kursunterlagen)</label></div>
           <div class="field src-web"><textarea id="n-text" rows="6" placeholder="Auf der Webseite das Rezept markieren, kopieren und hier einfügen"></textarea></div>
           <div class="field src-web"><label for="n-link">Link zur Seite (wenn vorhanden)</label><input id="n-link" type="url" placeholder="https://…" autocapitalize="off" autocomplete="off"></div>
+          ${KI.neuHtml()}
         </div></section>
+      ${KI.neuKnopf()}
       <button class="primary bigbtn" data-act="newCreate">Anlegen</button>
       <div class="runlinks"><button class="later" data-act="newNote">Stattdessen Notiz oder Liste anlegen</button></div>`}
     </main>
@@ -1743,9 +1783,9 @@ document.addEventListener('click', e => {
   const r = route(), id = r.id, act = el.dataset.act;
   if (el.tagName === 'INPUT' || el.tagName === 'FORM' || el.tagName === 'SELECT') return;
   switch (act) {
-    case 'login': if (!rememberLogin(!isStandalone())) { e.preventDefault(); toast('Einen Moment …'); } break;
+    case 'login': if (!rememberLogin(mitRueckweg())) { e.preventDefault(); toast('Einen Moment …'); } break;
     case 'refresh': e.preventDefault(); sync(true); checkUpdate(); break;
-    case 'logout': if (el.dataset.ask) logout(); else { el.dataset.ask = '1'; el.textContent = 'Wirklich abmelden?'; } break;
+    case 'logout': if (el.dataset.ask) KI.allesWeg().then(logout); else { el.dataset.ask = '1'; el.textContent = 'Wirklich abmelden?'; } break;
     case 'newRecipe': newRecipe(el.dataset.cat); break;
     case 'newNote': { const nid = uid(); commit({ t: 'setRecipe', id: nid, patch: { kind: 'notiz', name: '', cat: ($('#n-cat') || {}).value || '', ingredients: [], steps: [] } }, true); lastEdit = nid; location.hash = '#/rezept/' + nid + '/bearbeiten'; setTimeout(() => { const n = $('#f-name'); if (n) n.focus(); }, 80); break; }
     case 'orderAbc': { recipesIn(el.dataset.id).forEach(x => { if (x.pos != null) commit({ t: 'setRecipe', id: x.id, patch: { pos: null } }); }); render(); break; }
@@ -1788,7 +1828,7 @@ document.addEventListener('click', e => {
       if (delAsk !== id) { delAsk = id; render(); break; }
       const rec = view.recipes[id], back = '#/kategorie/' + encodeURIComponent(rec.cat || '');
       delAsk = null; commit({ t: 'delRecipe', id }, true);
-      if (rec.photo || rec.pdf) dbxApi('files/delete_v2', { path: `${PHOTO_DIR}/${id}` }).catch(() => {});
+      if (rec.photo || rec.pdf || (rec.originals || []).length) dbxApi('files/delete_v2', { path: `${PHOTO_DIR}/${id}` }).catch(() => {});
       location.hash = back; toast('Rezept gelöscht'); break;
     }
     case 'fillPdf': case 'fillText': {
@@ -1866,8 +1906,10 @@ const splitLines = v => v.replace(/\r/g, '').split('\n').map(s => s.trim()).filt
 document.addEventListener('change', async e => {
   const t = e.target, r = route();
   if (t.matches('[data-zeit]') && r.v === 'edit') {
-    const z = {};
+    const z = {}, alt = view.recipes[r.id].times || {};
     for (const inp of document.querySelectorAll('[data-zeit]')) { const x = parseInt(inp.value, 10); if (x > 0) z[inp.dataset.zeit] = x; }
+    if (alt.orig) { const o = Object.fromEntries(Object.entries(alt.orig).filter(([k]) => (z[k] || 0) === (alt[k] || 0))); if (Object.keys(o).length) z.orig = o; }
+    if (alt.ohneSumme && Object.keys(z).length) z.ohneSumme = true;
     commit({ t: 'setRecipe', id: r.id, patch: { times: Object.keys(z).length ? z : null } }, true);
     return;
   }
@@ -1875,9 +1917,10 @@ document.addEventListener('change', async e => {
     const n = JSON.parse(JSON.stringify(view.recipes[r.id].nutrition || {}));
     for (const inp of document.querySelectorAll('[data-nut]')) {
       const [g, k] = inp.dataset.nut.split('.'), x = parseFloat(inp.value.replace(',', '.'));
+      if (n.src && (isNaN(x) ? null : x) !== (n[g]?.[k] ?? null)) { n.src[g] = n.src[g] || {}; if (isNaN(x)) delete n.src[g][k]; else n.src[g][k] = 'h'; }
       n[g] = n[g] || {}; if (isNaN(x)) delete n[g][k]; else n[g][k] = x;
     }
-    for (const g of ['g100', 'port']) if (n[g] && !Object.keys(n[g]).length) delete n[g];
+    for (const g of ['g100', 'port']) if (n[g] && !Object.keys(n[g]).length) { delete n[g]; if (n.src) delete n.src[g]; }
     if (!n.port) delete n.gPort;
     commit({ t: 'setRecipe', id: r.id, patch: { nutrition: (n.g100 || n.port) ? n : null } }, true);
     return;
@@ -1952,7 +1995,7 @@ async function checkUpdate() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
     const j = await r.json();
-    if (j.v > APP_VERSION && !typing()) location.replace(location.pathname + '?u=' + j.v + location.hash);
+    if (j.v > APP_VERSION && !typing() && !KI.beschaeftigt()) location.replace(location.pathname + '?u=' + j.v + location.hash);
   } catch (e) {}
 }
 async function boot() {
@@ -1965,11 +2008,14 @@ async function boot() {
   } else if (q.get('u')) history.replaceState(null, '', location.pathname + location.hash);
   if (!connected()) store.status = 'off';
   persist(); view = computeView();
+  if (connected()) KI.laden().then(() => { if (KI.entwurf() && !typing()) render(); });
+  if (TEST) { document.title = 'Rezepte TEST'; $('meta[name="apple-mobile-web-app-title"]')?.setAttribute('content', 'Rezepte TEST'); }
   render();
   sync(); checkUpdate();
 }
 let lastEdit = null;
 window.addEventListener('hashchange', () => {
+  KI.verlassen();
   delAsk = null; catDel = null; catPick = null; bigPhoto = null; if (route().v !== 'edit') importHint = null; if (route().v !== 'new') importBusy = ''; if (route().v !== 'home') search = '';
   const r = route();
   if (lastEdit && !(r.v === 'edit' && r.id === lastEdit)) { // neues Rezept ohne Inhalt wieder verwerfen
@@ -1979,7 +2025,7 @@ window.addEventListener('hashchange', () => {
   lastEdit = r.v === 'edit' ? r.id : null;
   render();
 });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { sync(); checkUpdate(); if (route().v === 'cook') wakeLock(true); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { sync(); checkUpdate(); if (route().v === 'cook' || KI.laeuft()) wakeLock(true); } });
 window.addEventListener('online', () => sync());
 setInterval(() => { if (document.visibilityState === 'visible' && connected() && !typing()) sync(); }, 20000);
 boot();

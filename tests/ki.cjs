@@ -1,0 +1,126 @@
+// KI-Import im Browser prüfen: node tests/ki.cjs [Ordner für Bildschirmfotos]. Dropbox und KI-Dienst sind nachgestellt, nichts geht ins Netz.
+const { chromium, devices } = require('playwright'), fs = require('fs'), path = require('path'), assert = require('assert/strict');
+const ROOT = path.join(__dirname, '..'), ERG = require('./ki-ergebnis.json'), BILDER = process.argv[2];
+const TESTADR = 'https://rezepte-test.blue-poetry-1592.workers.dev/', PROD = 'https://joesa1958.github.io/Rezepte/', DIENST = 'https://rezepte-ki.blue-poetry-1592.workers.dev', CODE = 'nur-ein-testcode-1234567890';
+const TYP = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+const ALT = { v: 1, cats: [{ id: 'backen', name: 'Backen', color: 'gelb' }], recipes: { alt: { id: 'alt', name: 'Altes Rezept', cat: 'backen', serves: 4, ingredients: ['200 g Mehl'], steps: ['Backen.'], notes: 'bleibt', times: { arbeit: 10, garen: 20 }, nutrition: { g100: { kcal: 100, e: 1, f: 2, kh: 3 } }, photo: '/rezepte/alt/foto.jpg' } } };
+const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-expose-headers': '*' };
+let browser;
+async function app({ adr = TESTADR, ki = true, code = CODE, antwort, stand, dateien, basis } = {}) {
+  const ctx = await browser.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block', deviceScaleFactor: BILDER ? 2 : 1 }), page = await ctx.newPage();
+  const d = { box: new Map(Object.entries(dateien || { '/rezepte.json': JSON.stringify(ALT) })), schreib: [], ki: [], fehler: [], wartet: null, uploadKaputt: false };
+  let rev = 1;
+  page.on('pageerror', e => d.fehler.push('Seite: ' + e.message)); page.on('console', m => { if (/Content Security|Refused/.test(m.text())) d.fehler.push(m.text()); });
+  await ctx.route('**/*', async r => {
+    const q = r.request(), u = new URL(q.url());
+    if (q.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: { ...cors, 'access-control-allow-methods': '*', 'access-control-allow-headers': 'authorization,content-type,dropbox-api-arg' } });
+    if (q.url().startsWith(adr)) { const f = path.join(ROOT, u.pathname.slice(new URL(adr).pathname.length) || 'index.html'); return fs.existsSync(f) ? r.fulfill({ body: fs.readFileSync(f), contentType: TYP[path.extname(f)] || 'application/octet-stream' }) : r.fulfill({ status: 404 }); }
+    const json = (o, status = 200, h = {}) => r.fulfill({ status, headers: { ...cors, ...h }, contentType: 'application/json', body: typeof o === 'string' ? o : JSON.stringify(o) });
+    if (u.pathname === '/oauth2/token') return json({ access_token: 't', expires_in: 14400 });
+    const arg = q.headers()['dropbox-api-arg'] ? JSON.parse(q.headers()['dropbox-api-arg']) : null;
+    if (u.pathname === '/2/files/download') return d.box.has(arg.path) ? json(d.box.get(arg.path), 200, { 'Dropbox-API-Result': JSON.stringify({ rev: 'r' + rev }) }) : json('path/not_found', 409);
+    if (u.pathname === '/2/files/upload') { if (d.uploadKaputt && /\.jpg$/.test(arg.path)) return json({}, 500); d.schreib.push(['upload', arg.path]); d.box.set(arg.path, /json$/.test(arg.path) ? q.postData() : 'bild'); return json({ rev: 'r' + ++rev, path_display: arg.path }); }
+    if (u.pathname.startsWith('/2/files/')) { const b = q.postDataJSON(), was = u.pathname.split('/').pop(); if (was === 'get_temporary_link') return json({ link: 'https://x.dl.dropboxusercontent.com/b.png' }); d.schreib.push([was, b.to_path || b.path]); return json({ metadata: { path_display: b.to_path || b.path } }); }
+    if (u.hostname.endsWith('dropboxusercontent.com')) return r.fulfill({ body: fs.readFileSync(path.join(ROOT, 'icon-192.png')), contentType: 'image/png', headers: cors });
+    if (q.url() === DIENST + '/v1/stand') { d.ki.push('stand'); return stand ? json(stand[1], stand[0]) : json({ kiAktiv: true, gesamtUsd: 1.08, gesamtlimitUsd: 15, letzterUsd: .03, sperre: null }); }
+    if (q.url() === DIENST + '/v1/auslesen') { d.ki.push(q.postDataJSON()); d.auth = q.headers().authorization; if (d.wartet) await d.wartet; const a = antwort || [200, [{ phase: 'bereit' }, { phase: 'ki' }, { ergebnis: { ki: true, rezept: ERG.plaetzchen } }]]; if (a === 'weg') return r.abort('connectionreset').catch(() => {}); return json(a[1].map(x => JSON.stringify(x)).join('\n') + '\n', a[0]).catch(() => {}); }
+    d.fehler.push('Unerwartet: ' + q.url()); return r.abort();
+  });
+  await page.addInitScript(([ki, code]) => { if (sessionStorage.da) return; sessionStorage.da = 1; localStorage['rezepte.refresh'] = '"r"'; if (ki) localStorage['rezepte.kiAn'] = 'true'; if (ki && code) localStorage['rezepte.kiCode'] = JSON.stringify(code); }, [ki, code]);
+  await page.goto(adr); await page.getByText('Kategorien', { exact: true }).first().waitFor(); await page.waitForFunction(() => store.status === 'ok');
+  return { page, d, ctx };
+}
+const bild = async (page, n) => BILDER && page.screenshot({ path: path.join(BILDER, n + '.png') });
+const JPG = path.join(ROOT, 'icon-512.png');
+async function fotos(page, n = 1) { await page.evaluate(() => { location.hash = '#/neu/backen'; }); await page.getByRole('button', { name: 'Foto oder Handschrift' }).click(); await page.setInputFiles('#n-foto', Array(n).fill(JPG)); await page.waitForFunction(n => document.querySelectorAll('.fotos img').length === n, n); }
+const los = page => page.getByRole('button', { name: 'Mit KI auslesen' }).click();
+const pruef = page => page.getByRole('heading', { name: 'Bitte prüfen' }).waitFor();
+const doc = d => JSON.parse(d.box.get('/rezepte-test.json'));
+const gespeichert = (page) => page.waitForFunction(() => !store.pending.length && store.status === 'ok');
+const klaeren = async page => { await page.getByRole('button', { name: '175 g Butter' }).click(); await page.getByRole('button', { name: 'Stimmt so' }).click(); await page.getByRole('button', { name: /Gleichzeitig/ }).click(); };
+const ruhig = async (x, muster = /^\/rezepte-test/) => { assert.deepEqual(x.d.fehler, []); for (const [w, p] of x.d.schreib) assert.match(p, muster, w + ' ' + p); await x.ctx.close(); };
+
+const NUR = process.argv[3];
+const T = {
+  async 'Ausgeschaltet: „Neues Rezept“ wie bisher, keine Verbindung zum KI-Dienst, Getipptes bleibt beim Abgleich'() {
+    const x = await app({ adr: PROD, ki: false }); const { page, d } = x;
+    await page.evaluate(() => { location.hash = '#/neu'; }); assert.equal(await page.locator('.srcpick button').count(), 4); assert.equal(await page.locator('.kistart, .src-foto').count(), 0);
+    await page.fill('#n-name', 'Halb getippt'); await page.locator('#n-name').blur(); await page.evaluate(() => sync()); assert.equal(await page.inputValue('#n-name'), 'Halb getippt');
+    await page.getByRole('button', { name: 'Webseite', exact: true }).click(); await page.fill('#n-text', 'Suppe\nZutaten\n1 Zwiebel\nZubereitung\nKochen.'); await page.locator('#n-text').blur(); await page.getByRole('button', { name: 'Anlegen', exact: true }).click();
+    await page.getByText('Bitte kurz prüfen').waitFor(); await gespeichert(page);
+    const r = JSON.parse(d.box.get('/rezepte.json')).recipes; assert.deepEqual(r.alt, ALT.recipes.alt); assert.deepEqual(Object.values(r).find(y => y.id !== 'alt').ingredients, ['1 Zwiebel']);
+    await page.evaluate(() => { location.hash = '#/rezept/alt'; }); await page.getByText('30 Min.').waitFor(); assert.match(await page.locator('.naehr').innerText(), /Ungefähre Werte/); assert.equal(await page.locator('.naehr tbody tr').count(), 4);
+    assert.deepEqual(d.ki, []); await ruhig(x, /^\/rezepte\.json$/);
+  },
+  async 'Ganzer Weg: Foto, prüfen, übernehmen, ansehen, PDF, kopieren, löschen'() {
+    const x = await app(); const { page, d } = x;
+    assert.deepEqual(doc(d).recipes, ALT.recipes); assert.equal(d.box.get('/rezepte.json'), JSON.stringify(ALT));
+    await fotos(page, 2); await bild(page, '1-neu'); assert.deepEqual(d.ki, [], 'vor dem Antippen geht nichts hinaus'); assert.doesNotMatch(await page.innerText('body'), /\$/);
+    await los(page); await pruef(page); assert.equal(d.auth, 'Bearer ' + CODE); assert.equal(d.ki.length, 1); assert.equal(d.ki[0].bilder.length, 2); assert.match(d.ki[0].bilder[0], /^\/9j\//); assert.deepEqual(Object.keys(d.ki[0]).sort(), ['bilder', 'id']);
+    assert.doesNotMatch(await page.innerText('body'), /\d \$/); assert.equal(await page.locator('.zweifel').count(), 3); assert.equal(await page.locator('#app b:text("Oma")').count(), 0, 'Text wird maskiert'); await bild(page, '2-pruefen');
+    await page.getByRole('button', { name: '3 Stellen klären' }).click(); await page.locator('.marke').waitFor(); await bild(page, '3-stelle');
+    await klaeren(page); await page.locator('.kinaehr').scrollIntoViewIfNeeded(); await bild(page, '4-naehrwerte');
+    const soll = ERG.butter175; for (const [b, z] of [['g100', 'g100'], ['portion', 'portion']]) for (const k of Object.keys(soll[z])) assert.equal(await page.inputValue(`[data-kin="${b}.${k}"]`), soll[z][k] ? String(soll[z][k].wert).replace('.', ',') : '', b + k);
+    await page.fill('[data-kin="g100.e"]', '6,5'); await page.locator('[data-kin="g100.e"]').blur(); await page.fill('#p-name', 'Zimtplätzchen');
+    await page.waitForTimeout(400); await page.reload(); await page.waitForFunction(() => KI.entwurf()); await page.evaluate(() => { location.hash = '#/'; }); await page.getByText('noch nicht geprüft').waitFor(); await bild(page, '5-start'); assert.equal(Object.keys(doc(d).recipes).length, 1, 'vor dem Übernehmen nichts gespeichert');
+    await page.locator('.kikarte').click(); await pruef(page); assert.equal(await page.inputValue('#p-name'), 'Zimtplätzchen'); await page.getByRole('button', { name: 'Übernehmen' }).click(); await page.locator('.rtitle').waitFor(); await gespeichert(page);
+    const r = Object.values(doc(d).recipes).find(y => y.id !== 'alt'); assert.deepEqual(doc(d).recipes.alt, ALT.recipes.alt);
+    assert.deepEqual(r.ingredients, ['Für den Teig:', '250 g Mehl', '175 g Butter', '100 g Zucker', '1 TL Zimt', '1 Prise Salz']); assert.equal(r.notes, 'Schmecken nach einer Woche besser.\nIn der Dose lagern.'); assert.equal(r.source, 'Heft von Oma'); assert.equal(r.serves, 40); assert.equal(r.yieldUnit, 'Stück');
+    assert.deepEqual(r.times, { ohneSumme: true, arbeit: 20, garen: 12, ruhe: 60, orig: { garen: '10–12 Min.', ruhe: '1 Stunde' } }); assert.deepEqual(r.originals, [1, 2].map(i => `/rezepte-test/${r.id}/original-${i}.jpg`));
+    assert.equal(r.nutrition.port.kcal, 55); assert.equal(r.nutrition.src.port.kcal, 'o'); assert.equal(r.nutrition.g100.e, 6.5); assert.equal(r.nutrition.src.g100.e, 'h'); assert.equal(r.nutrition.src.g100.kh, 's'); assert.deepEqual(Object.keys(r.nutrition.g100).sort(), ['b', 'e', 'f', 'kcal', 'kh', 'w', 'z'], 'Salz fehlt absichtlich: nach Geschmack');
+    const t = await page.innerText('.zeiten'); assert.match(t, /10–12 Min\./); assert.doesNotMatch(t, /Gesamt/i); assert.match(await page.innerText('.naehr'), /aus der Vorlage/); await bild(page, '6-rezept'); await page.locator('.naehr').scrollIntoViewIfNeeded(); await bild(page, '7-rezept-naehrwerte');
+    await page.getByText('Originalfotos ansehen').click(); await page.locator('#lage img').first().waitFor(); await page.getByRole('button', { name: 'Schließen' }).click();
+    assert.ok(await page.evaluate(async id => (await recipePdf(id)).size > 2000, r.id));
+    await page.evaluate(() => { location.hash += '/bearbeiten'; }); await page.fill('[data-zeit="garen"]', '14'); await page.locator('[data-zeit="garen"]').blur(); await page.fill('[data-nut="g100.f"]', '20'); await page.locator('[data-nut="g100.f"]').blur(); await gespeichert(page);
+    const r2 = doc(d).recipes[r.id]; assert.deepEqual(r2.times, { arbeit: 20, garen: 14, ruhe: 60, orig: { ruhe: '1 Stunde' }, ohneSumme: true }); assert.equal(r2.nutrition.src.g100.f, 'h'); assert.equal(r2.nutrition.src.g100.kh, 's');
+    await page.getByRole('button', { name: 'Kopie anlegen' }).click(); await page.waitForFunction(() => Object.values(view.recipes).some(y => /Kopie/.test(y.name) && y.originals?.length === 2)); await gespeichert(page);
+    const k = Object.values(doc(d).recipes).find(y => /Kopie/.test(y.name)); assert.ok(k.originals.every(p => p.includes(k.id)));
+    await page.getByRole('button', { name: 'Rezept löschen' }).click(); await page.getByRole('button', { name: /Wirklich löschen/ }).click(); await gespeichert(page); assert.ok(d.schreib.some(([w, p]) => w === 'delete_v2' && p === '/rezepte-test/' + k.id));
+    assert.equal(d.ki.length, 1); await ruhig(x);
+  },
+  async 'Testversion ändert und löscht keine echten Dateien'() {
+    const x = await app(); const { page, d } = x;
+    await page.evaluate(() => { location.hash = '#/rezept/alt/bearbeiten'; }); await page.getByRole('button', { name: 'Entfernen' }).first().click(); await page.getByRole('button', { name: 'Rezept löschen' }).click(); await page.getByRole('button', { name: /Wirklich löschen/ }).click(); await gespeichert(page);
+    assert.equal(d.box.get('/rezepte.json'), JSON.stringify(ALT)); assert.ok(!doc(d).recipes.alt); await ruhig(x);
+  },
+  async 'Fehlende Menge: keine Summe, Gewicht nachtragen, Menge „4–6“ bleibt in den Notizen'() {
+    const x = await app({ antwort: [200, [{ phase: 'ki' }, { ergebnis: { rezept: ERG.luecke } }]] }); const { page } = x;
+    await fotos(page); await los(page); await pruef(page); assert.equal(await page.inputValue('#p-menge'), ''); assert.match(await page.inputValue('#p-notizen'), /Menge laut Vorlage: 4–6 Personen/); assert.equal(await page.inputValue('[data-kin="g100.kcal"]'), '');
+    await page.locator('#p-luecken').scrollIntoViewIfNeeded(); await bild(page, '8-luecke'); await page.fill('[data-kig]', '125'); await page.locator('[data-kig]').blur(); await page.waitForFunction(() => document.querySelector('[data-kin="g100.kcal"]').value !== ''); assert.equal(await page.inputValue('[data-kin="g100.kcal"]'), String(ERG.plaetzchen.naehrwerte.je.g100.kcal.wert));
+    await page.getByRole('button', { name: '+ Zutat' }).click(); await page.keyboard.type('50 g Nüsse'); await page.locator('#p-name').focus(); assert.equal(await page.inputValue('[data-kin="g100.kcal"]'), '', 'unbekannte neue Zutat: keine Summe'); await page.getByRole('button', { name: 'Nicht mitrechnen' }).click(); assert.notEqual(await page.inputValue('[data-kin="g100.kcal"]'), '');
+    await page.fill('[data-kiz="zutaten"][data-i="1"]', '0,5 kg Mehl'); await page.locator('#p-name').focus(); assert.ok(+(await page.inputValue('[data-kin="g100.kh"]')).replace(',', '.') > ERG.plaetzchen.naehrwerte.je.g100.kh.wert); await ruhig(x);
+  },
+  async 'Abbrechen und Verwerfen speichern nichts'() {
+    const x = await app(); const { page, d } = x; let frei; d.wartet = new Promise(r => { frei = r; });
+    await fotos(page); await los(page); await page.getByText('Sicher senden').waitFor(); await page.waitForFunction(() => document.querySelectorAll('.lauf .fertig').length >= 1); await bild(page, '9-lauf'); await page.getByRole('button', { name: 'Abbrechen' }).click(); await page.getByText('Abgebrochen.').waitFor(); frei(); d.wartet = null;
+    await page.waitForFunction(() => document.querySelectorAll('.fotos img').length === 1); assert.equal(await page.evaluate(() => KI.entwurf()), false);
+    await los(page); await pruef(page); await page.getByRole('button', { name: 'Verwerfen' }).click(); await page.getByText('Zum Bestätigen').waitFor(); await page.getByRole('button', { name: 'Verwerfen' }).click(); await page.getByText('Verworfen.').waitFor();
+    await page.reload(); await page.waitForFunction(() => store.status === 'ok'); assert.equal(await page.locator('.kikarte').count(), 0); assert.equal(Object.keys(doc(d).recipes).length, 1); assert.ok(!d.schreib.some(([, p]) => /jpg/.test(p))); await ruhig(x);
+  },
+  async 'Offline: nichts senden, Entwurf bleibt, später übernehmen; Hochladefehler legt kein halbes Rezept an'() {
+    const x = await app(); const { page, d, ctx } = x;
+    await fotos(page); await ctx.setOffline(true); await los(page); await page.getByRole('heading', { name: 'Kein Internet' }).waitFor(); assert.deepEqual(d.ki, []); await ctx.setOffline(false);
+    await page.getByRole('button', { name: 'Noch einmal versuchen' }).click(); await pruef(page); await klaeren(page); await ctx.setOffline(true); await page.getByRole('button', { name: 'Übernehmen' }).click(); await page.getByText('Der Entwurf bleibt gespeichert').waitFor(); assert.equal(Object.keys(await page.evaluate(() => view.recipes)).length, 1); await ctx.setOffline(false);
+    d.uploadKaputt = true; await page.getByRole('button', { name: 'Übernehmen' }).click(); await page.getByText('konnten nicht gespeichert werden').waitFor(); assert.equal(Object.keys(await page.evaluate(() => view.recipes)).length, 1); d.uploadKaputt = false;
+    await page.getByRole('button', { name: 'Übernehmen' }).click(); await page.locator('.rtitle').waitFor(); await gespeichert(page); assert.equal(Object.keys(doc(d).recipes).length, 2); assert.equal(d.ki.length, 1); await ruhig(x);
+  },
+  async 'Fehlermeldungen: Kostengrenze, beide Sperren, falscher Code, Abriss'() {
+    for (const [antwort, titel, dazu] of [[[200, [{ phase: 'bereit' }, { fehler: 'kostengrenze' }]], 'Kostengrenze erreicht', /nichts an die KI gesendet/], [[200, [{ fehler: 'sicherheitssperre' }]], 'Sicherheitssperre aktiv', /endet nicht von selbst/], [[429, [{ fehler: 'zu_viele_versuche' }]], '15 Minuten Pause', /endet von selbst/], [[401, [{ fehler: 'zugangscode' }]], 'Zugangscode stimmt nicht', /nichts berechnet/], ['weg', 'Verbindung unterbrochen', /kann trotzdem etwas gekostet/], [[200, [{ ergebnis: { rezept: { zutaten: [], schritte: [] } } }]], 'Kein Rezept erkannt', /kann trotzdem etwas gekostet/]]) {
+      const x = await app({ antwort }); await fotos(x.page); await los(x.page); await x.page.getByRole('heading', { name: titel }).waitFor(); assert.match(await x.page.innerText('.content'), dazu); assert.doesNotMatch(await x.page.innerText('body'), /\$/); if (titel[0] === 'K' && /grenze/.test(titel)) await bild(x.page, '10-kostengrenze'); assert.equal(await x.page.evaluate(() => KI.entwurf()), false); await ruhig(x);
+    }
+  },
+  async 'Einstellungen: Schalter, Code erzeugen, Verbrauch, Sperren, nichts im Export'() {
+    const x = await app({ ki: false }); const { page, d } = x; await page.evaluate(() => { location.hash = '#/einstellungen'; });
+    await page.getByRole('switch').click(); await page.getByRole('button', { name: 'Neuen Code erzeugen' }).click(); const c = await page.inputValue('#ki-code'); assert.match(c, /^[a-z2-9]{7}(-[a-z2-9]{7}){3}$/); await bild(page, '11-code'); assert.deepEqual(d.ki, []);
+    await page.getByRole('button', { name: 'Speichern', exact: true }).click(); await page.getByText('1,08 $ von 15,00 $').waitFor(); assert.ok(!(await page.innerText('body')).includes(c)); await bild(page, '12-einstellungen');
+    assert.ok(!(await page.evaluate(() => JSON.stringify(computeView()))).includes(c)); await page.getByRole('button', { name: 'Abmelden' }).click(); await page.getByRole('button', { name: 'Wirklich abmelden?' }).click(); await page.waitForFunction(() => !localStorage['rezepte.kiCode']); await ruhig(x);
+    for (const [stand, t] of [[[200, { kiAktiv: true, gesamtUsd: 2, gesamtlimitUsd: 15, letzterUsd: .5, sperre: { grund: 'kosten_ueber_reservierung', nummer: 2 } }], /Sicherheitssperre aktiv[\s\S]*SPERRE_FREIGABE auf 2/], [[429, { fehler: 'zu_viele_versuche' }], /15 Minuten Pause/], [[200, { kiAktiv: false, gesamtUsd: 1, gesamtlimitUsd: 15, letzterUsd: null, sperre: null }], /ausgeschaltet/]]) {
+      const y = await app({ stand }); await y.page.evaluate(() => { location.hash = '#/einstellungen'; }); await y.page.locator('.kiwarn').waitFor(); assert.match(await y.page.innerText('.content'), t); if (stand[1].sperre) { await y.page.locator('.kiwarn').scrollIntoViewIfNeeded(); await bild(y.page, '13-sperre'); } await ruhig(y);
+    }
+  }
+};
+(async () => {
+  browser = await chromium.launch(); let schlecht = 0;
+  await Promise.all(Object.entries(T).filter(([n]) => !NUR || n.includes(NUR)).map(async ([n, f]) => { try { await f(); console.log('ok     ' + n); } catch (e) { schlecht++; console.log('FEHLER ' + n + '\n' + String(e.stack).slice(0, 1100)); } }));
+  await browser.close(); console.log(schlecht ? schlecht + ' fehlgeschlagen' : 'Alle Prüfungen OK'); process.exit(schlecht ? 1 : 0);
+})();

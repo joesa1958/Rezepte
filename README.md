@@ -37,6 +37,11 @@ Ohne Dropbox-Verbindung zeigt die Seite nur „Verbindung zur Dropbox herstellen
 - `pdf`: Original-PDF eines importierten Rezepts, z. B. `/rezepte/<id>/Name.pdf`
 - `icon` (Kategorie): Name eines Symbols aus `KAT_SYMBOLE` in app.js; fehlt es, gilt das Standard-Symbol
 - Import (Neues Rezept › PDF oder Text): `parseRecipeText` und `readPdf` in app.js; pdf.js liegt in `lib/`
+- Ab V69, alles freiwillig und bei älteren Rezepten nicht vorhanden:
+  - `originals`: Originalfotos aus dem KI-Import, z. B. `/rezepte/<id>/original-1.jpg`
+  - `nutrition.g100` und `nutrition.port` zusätzlich mit `z` (Zucker), `s` (Salz), `w` (Wasser). `nutrition.src.g100/port`: Herkunft je Wert, `o` Original, `b` berechnet, `s` geschätzt, `h` von Hand
+  - `times.ohneSumme`: Zeiten nicht zusammenzählen. `times.orig`: Wortlaut der Vorlage je Zeit
+- KI-Import: `ki.js`. Zugangscode und Schalter liegen nur auf dem Gerät (`rezepte.kiCode`, `rezepte.kiAn`), nie in `rezepte.json` und nie im Export.
 - Nur zurückschreiben, wenn die Datei seit dem Lesen unverändert ist.
 
 ## Sicherung
