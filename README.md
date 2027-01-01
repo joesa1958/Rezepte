@@ -40,8 +40,9 @@ Ohne Dropbox-Verbindung zeigt die Seite nur „Verbindung zur Dropbox herstellen
 - Ab V69, alles freiwillig und bei älteren Rezepten nicht vorhanden:
   - `originals`: Originalfotos aus dem KI-Import, z. B. `/rezepte/<id>/original-1.jpg`
   - `ki`: Protokoll der KI-Prüfung, `{am, liste:[{t,h,vor}], vorher}`. `vorher` enthält nur die geänderten Felder im Stand vor der Prüfung
-  - `nwBasis`: Gewicht und Werte je 100 g zu jeder Zutatenzeile, `{zeilen:[{t,g,a,w}], verlust, original?, ohne?}`. Damit rechnet die App die Nährwerte bei späteren Änderungen ohne KI nach (`nachziehen` in `ki.js`). `ki.liste[].g`: von Hand geändert
+  - `nwBasis`: Gewicht und Werte je 100 g zu jeder Zutatenzeile, `{zeilen:[{t,g,a,w}], verlust, original?, ohne?, salz?, salzOffen?}`. `salz`: übliche Salzmenge in Gramm für das ganze Rezept, wenn keine dasteht. Damit rechnet die App die Nährwerte bei späteren Änderungen ohne KI nach (`nachziehen` in `ki.js`). `ki.liste[].g`: von Hand geändert
   - `nutrition.g100` und `nutrition.port` zusätzlich mit `z` (Zucker), `s` (Salz), `w` (Wasser). `nutrition.src.g100/port`: Herkunft je Wert, `o` Original, `b` berechnet, `s` geschätzt, `h` von Hand
+  - `nutrition.sg: 1`: Salz ist nur geschätzt, weil im Rezept keine genaue Menge steht. Anzeige „~ 1,5 g“. Gespeichert wird immer die reine Zahl, damit GutEssen `nutrition.port` weiter lesen kann
   - `times.ohneSumme`: Zeiten nicht zusammenzählen. `times.orig`: Wortlaut der Vorlage je Zeit
 - KI-Import: `ki.js`. Zugangscode und Schalter liegen nur auf dem Gerät (`rezepte.kiCode`, `rezepte.kiAn`), nie in `rezepte.json` und nie im Export.
 - Nur zurückschreiben, wenn die Datei seit dem Lesen unverändert ist.

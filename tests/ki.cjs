@@ -74,14 +74,14 @@ const T = {
     assert.doesNotMatch(await page.innerText('body'), /\d \$/); assert.equal(await page.locator('.zweifel').count(), 3); assert.equal(await page.locator('#app b:text("Oma")').count(), 0, 'Text wird maskiert'); await bild(page, '2-pruefen');
     await page.getByRole('button', { name: '3 Stellen klären' }).click(); await page.locator('.marke').waitFor(); await bild(page, '3-stelle');
     await klaeren(page); await page.locator('.kinaehr').scrollIntoViewIfNeeded(); await bild(page, '4-naehrwerte');
-    const soll = ERG.butter175; for (const [b, z] of [['g100', 'g100'], ['portion', 'portion']]) for (const k of Object.keys(soll[z])) assert.equal(await page.inputValue(`[data-kin="${b}.${k}"]`), soll[z][k] ? String(soll[z][k].wert).replace('.', ',') : '', b + k);
+    const soll = ERG.butter175; for (const [b, z] of [['g100', 'g100'], ['portion', 'portion']]) for (const k of Object.keys(soll[z]).filter(k => k !== 's')) assert.equal(await page.inputValue(`[data-kin="${b}.${k}"]`), soll[z][k] ? String(soll[z][k].wert).replace('.', ',') : '', b + k);
     await page.fill('[data-kin="g100.e"]', '6,5'); await page.locator('[data-kin="g100.e"]').blur(); await page.fill('#p-name', 'Zimtplätzchen');
     await page.waitForTimeout(400); await page.reload(); await page.waitForFunction(() => KI.entwurf()); await page.evaluate(() => { location.hash = '#/'; }); await page.getByText('noch nicht geprüft').waitFor(); await bild(page, '5-start'); assert.equal(Object.keys(doc(d).recipes).length, 1, 'vor dem Übernehmen nichts gespeichert');
     await page.locator('.kikarte').click(); await pruef(page); assert.equal(await page.inputValue('#p-name'), 'Zimtplätzchen'); await page.getByRole('button', { name: 'Übernehmen' }).click(); await page.locator('.rtitle').waitFor(); await gespeichert(page);
     const r = Object.values(doc(d).recipes).find(y => y.id !== 'alt'); assert.deepEqual(doc(d).recipes.alt, ALT.recipes.alt);
     assert.deepEqual(r.ingredients, ['Für den Teig:', '250 g Mehl', '175 g Butter', '100 g Zucker', '1 TL Zimt', '1 Prise Salz']); assert.equal(r.notes, 'Schmecken nach einer Woche besser.\nIn der Dose lagern.'); assert.equal(r.source, 'Heft von Oma'); assert.equal(r.serves, 40); assert.equal(r.yieldUnit, 'Stück');
     assert.deepEqual(r.times, { ohneSumme: true, arbeit: 20, garen: 12, ruhe: 60, orig: { garen: '10–12 Min.', ruhe: '1 Stunde' } }); assert.deepEqual(r.originals, [1, 2].map(i => `/rezepte-test/${r.id}/original-${i}.jpg`));
-    assert.equal(r.nutrition.port.kcal, 55); assert.equal(r.nutrition.src.port.kcal, 'o'); assert.equal(r.nutrition.g100.e, 6.5); assert.equal(r.nutrition.src.g100.e, 'h'); assert.equal(r.nutrition.src.g100.kh, 's'); assert.deepEqual(Object.keys(r.nutrition.g100).sort(), ['b', 'e', 'f', 'kcal', 'kh', 'w', 'z'], 'Salz fehlt absichtlich: nach Geschmack');
+    assert.equal(r.nutrition.port.kcal, 55); assert.equal(r.nutrition.src.port.kcal, 'o'); assert.equal(r.nutrition.g100.e, 6.5); assert.equal(r.nutrition.src.g100.e, 'h'); assert.equal(r.nutrition.src.g100.kh, 's'); assert.equal(r.nutrition.g100.s, 0.08, '1 Prise Salz zählt als etwa 0,4 g'); assert.equal(r.nutrition.sg, 1);
     const t = await page.innerText('.zeiten'); assert.match(t, /10–12 Min\./); assert.doesNotMatch(t, /Gesamt/i); assert.match(await page.innerText('.naehr'), /aus der Vorlage/); await bild(page, '6-rezept'); await page.locator('.naehr').scrollIntoViewIfNeeded(); await bild(page, '7-rezept-naehrwerte');
     await page.getByText('Originalfotos ansehen').click(); await page.locator('#lage img').first().waitFor(); await page.getByRole('button', { name: 'Schließen' }).click();
     assert.ok(await page.evaluate(async id => (await recipePdf(id)).size > 2000, r.id));
@@ -165,6 +165,39 @@ const T = {
     await page.evaluate(id => { location.hash = '#/rezept/' + id + '/bearbeiten'; }, r.id); await page.locator('[data-act="ingDel"]').last().click(); r = await stand(); assert.equal(r.ingredients.length, 8); assert.ok(!r.ki.liste.some(z => /Mürbeteig/.test(z.t))); assert.ok(r.nutrition.port.kcal < 300);
     await page.getByRole('button', { name: 'Nährwerte löschen' }).click(); await page.locator('.ing-q').first().fill('800'); await page.locator('.ing-q').first().blur(); assert.equal((await stand()).nutrition, null, 'gelöscht bleibt gelöscht');
     assert.equal(x.d.ki.length, 1, 'kein weiterer KI-Auftrag'); await ruhig(x); await ruhig(y);
+  },
+  async 'Salz ohne Menge: „~ 1,5 g“, Zutaten bleiben, Menge eintragen gilt, Übergabe an GutEssen unverändert'() {
+    /* So liest GutEssen (V71, app.js) die Portionswerte */
+    function recipePortion(x, count) {
+      const p = x?.nutrition?.port, basis = x?.nutritionBasis;
+      if (!p || x.nutritionMethod === 'filtrate' || !Number.isFinite(count) || count <= 0) return null;
+      if (basis && (x.serves !== basis.serves || JSON.stringify(x.ingredients) !== JSON.stringify(basis.ingredients))) return null;
+      const keys = ['kcal','e','f','kh'];
+      if (!keys.every(k => Number.isFinite(p[k]) && p[k] >= 0)) return null;
+      const n = [p.kcal,p.e,p.f,p.kh,null,p.b ?? null,null,null].map(v=>v === null ? null : v*count);
+      return n.every(v=>v===null || Number.isFinite(v) && v>=0) ? n : null;
+    }
+    const S4 = { id: 'topf', name: 'Eintopf', cat: 'backen', serves: 4, yieldUnit: 'Personen', ingredients: ['1 kg Linsen', 'Gemüsebrühe', 'Salz'], steps: ['Kochen.'] }, NW = { original: [], verlust: 0, offen: [], fehlt: [], salzOffen: true, salzGramm: 6, zeilen: [nwz(1, 1000, MEHL, 'angabe')] };
+    const start = async (rez, mehr = {}) => { const b = clon(ALT); b.recipes.topf = { ...clon(S4), ...rez }; const x = await app({ dateien: { '/rezepte.json': JSON.stringify(b) }, antwort: [200, [{ phase: 'ki' }, { ergebnis: { pruefung: { vorschlaege: [], naehrwerte: { ...NW, ...mehr } } } }]] }); await x.page.evaluate(() => { location.hash = '#/rezept/topf'; }); await x.page.getByRole('button', { name: 'Mit KI prüfen und ergänzen' }).click(); await x.page.locator('.vor').first().waitFor(); return x; };
+    const sichern = async x => { await x.page.locator('.vor').first().getByRole('button', { name: 'Übernehmen' }).click(); await x.page.getByRole('button', { name: /Änderung(en)? speichern/ }).click(); await x.page.locator('.rtitle').waitFor(); await gespeichert(x.page); return doc(x.d).recipes.topf; };
+    // Rezept ohne Nährwerte
+    const x = await start({}), { page } = x; assert.match(await page.locator('.vor').innerText(), /Nährwerte fehlen/); let r = await sichern(x);
+    assert.deepEqual(r.ingredients, S4.ingredients); assert.equal(r.nutrition.port.s, 1.5); assert.equal(r.nutrition.src.port.s, 's'); assert.equal(r.nutrition.src.port.kcal, 'b'); assert.equal(r.nutrition.sg, 1); assert.deepEqual([r.nwBasis.salz, r.nwBasis.salzOffen], [6, 1]);
+    const t = await page.innerText('.naehr'); assert.match(t, /Salz\s+~ 0,6 g\s+~ 1,5 g/); assert.doesNotMatch(t, /geschätzt/); await page.locator('.naehr').scrollIntoViewIfNeeded(); await bild(page, '30-salz');
+    assert.match(await page.evaluate(async () => (await readPdf(await recipePdf('topf'))).text), /~ 1,5 g/);
+    assert.deepEqual(recipePortion(r, 2), [1726, 60, 10, 336, null, 30, null, null]); for (const g of ['g100', 'port']) for (const v of Object.values(r.nutrition[g])) assert.equal(typeof v, 'number');
+    // im Bearbeiten: andere Menge, Salz mit Menge, Salz von Hand
+    const q = await page.evaluate(async S0 => { const o = [], z = patch => { commit({ t: 'setRecipe', id: 'topf', patch }, true); const r = JSON.parse(JSON.stringify(view.recipes.topf)); o.push(r); };
+      z({ ingredients: ['2 kg Linsen', 'Gemüsebrühe', 'Salz'] }); z({ ingredients: ['1 kg Linsen', 'Gemüsebrühe', '4 g Salz'] }); z({ ingredients: ['1 kg Linsen', '2 TL Salz'] }); z({ ingredients: ['1 kg Linsen', '8 g Salz'] }); z({ ingredients: ['1 kg Linsen'] }); z({ ingredients: S0 }); return o; }, S4.ingredients);
+    assert.deepEqual(q.map(y => [y.nutrition.port.s, y.nutrition.src.port.s, y.nutrition.sg]), [[3, 's', 1], [1.5, 's', 1], [3, 's', 1], [2, 'b', undefined], [0, 'b', undefined], [1.5, 's', 1]]); for (const y of q) assert.ok(recipePortion(y, 1), 'GutEssen kann jeden Stand lesen');
+    await page.evaluate(() => { location.hash = '#/rezept/topf/bearbeiten'; }); await page.fill('[data-nut="port.s"]', '1,1'); await page.locator('[data-nut="port.s"]').blur(); await page.locator('.ing-q').first().fill('2'); await page.locator('.ing-q').first().blur(); await gespeichert(page); r = doc(x.d).recipes.topf; assert.equal(r.nutrition.port.s, 1.1); assert.equal(r.nutrition.src.port.s, 'h'); assert.match(await page.evaluate(() => naehrHtml(view.recipes.topf)), /<td>1,1 g/); await ruhig(x);
+    // schon mit V72 geprüft: nur das Salz kommt dazu
+    const ALTNW = { port: { kcal: 800, e: 30, f: 5, kh: 160, b: 9, w: 30 }, src: { port: { kcal: 'o', e: 'h', f: 's', kh: 's', b: 's', w: 's' } }, ohne: ['Öl'] }, BAS = { ingredients: S4.ingredients, serves: 4 };
+    const y = await start({ nutrition: ALTNW, nutritionBasis: BAS }), karte = await y.page.locator('.vor').first().innerText(); assert.match(karte, /Salz fehlt bei den Nährwerten[\s\S]*Salz ~ 1,5 g je Portion/); await bild(y.page, '31-salz-fehlt'); r = await sichern(y);
+    assert.deepEqual(r.nutrition, { ...ALTNW, port: { ...ALTNW.port, s: 1.5 }, src: { port: { ...ALTNW.src.port, s: 's' } }, sg: 1 }); assert.deepEqual(r.nutritionBasis, BAS); assert.deepEqual(r.ingredients, S4.ingredients); assert.deepEqual(recipePortion(r, 1), recipePortion({ ...S4, nutrition: ALTNW, nutritionBasis: BAS }, 1)); assert.match(r.ki.liste[0].t, /^Salz ~ 1,5 g/); await ruhig(y);
+    // Dienst nennt nichts: weiter unbekannt
+    const vier = { nutrition: { port: { kcal: 800, e: 30, f: 5, kh: 160 } } }, w = await start(vier); assert.match(await w.page.locator('.vor').innerText(), /Salz\s+–\s+~ 1,5 g/); await ruhig(w);
+    const z = await start(vier, { salzGramm: undefined }); assert.match(await z.page.locator('.vor').innerText(), /Salz\s+–\s+unbekannt/); await ruhig(z);
   },
   async 'Testversion: vor dem Verbinden angelegt, danach sind die echten Rezepte trotzdem als Kopie da'() {
     const x = await app(), { page, d } = x; d.box.delete('/rezepte-test.json');

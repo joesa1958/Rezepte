@@ -9,7 +9,7 @@ const ECHT_PATH = '/rezepte.json';
 const DATA_PATH = TEST ? '/rezepte-test.json' : ECHT_PATH;
 const PHOTO_DIR = TEST ? '/rezepte-test' : '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 72;
+const APP_VERSION = 73;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -1136,13 +1136,15 @@ function noteHtml(text) { // Notiz: Zeilen „Name: Wert“ (ab 3 hintereinander
   flushTab(); flushText();
   return out.join('');
 }
-/* Nährwerte: r.nutrition = { g100: {kcal,e,f,kh,z,b,s,w}, port: {…}, gPort, src: { g100: {kcal:'o'|'b'|'s'|'h'}, port } }
+/* Nährwerte: r.nutrition = { g100: {kcal,e,f,kh,z,b,s,w}, port: {…}, gPort, src: { g100: {kcal:'o'|'b'|'s'|'h'}, port }, sg }
+   sg = Salz ist nur geschätzt, weil keine Menge dasteht: Anzeige „~ 1,5 g“, gespeichert bleibt die reine Zahl (GutEssen liest mit)
    src = Herkunft (Original, berechnet, geschätzt, von Hand); fehlt bei älteren Rezepten */
 const nutZahl = (o, k) => !o ? '' : o[k] == null ? (k === 's' ? 'unbekannt' : '') : k === 'kcal' ? Math.round(o[k]).toLocaleString('de-DE') + ' kcal' : String(k === 's' ? Math.round(o[k] * 100) / 100 : Math.round(o[k] * 10) / 10).replace('.', ',') + ' g';
+const nutCa = (n, g, k) => k === 's' && !!n.sg && n.src?.[g]?.s === 's' && n[g]?.s != null, nutText = (n, g, k) => (nutCa(n, g, k) ? '~ ' : '') + nutZahl(n[g], k);
 const nutZeilen = n => KI.WERTE.filter(([k]) => ['kcal', 'e', 'f', 'kh'].includes(k) || n.g100?.[k] != null || n.port?.[k] != null || (k === 's' && n.src && (n.g100?.w != null || n.port?.w != null))); // Salz ohne genaue Menge: „unbekannt“ statt stillschweigend weg
 function nutHerkunft(n, g) { // häufigste Herkunft steht im Kopf, Abweichungen an der Zahl
   const l = Object.values(n.src?.[g] || {}), haupt = l.sort((a, b) => l.filter(x => x === b).length - l.filter(x => x === a).length)[0] || '';
-  return { haupt: KI.HERKUNFT[haupt] || '', bei: k => { const h = n.src?.[g]?.[k]; return h && h !== haupt ? KI.HERKUNFT[h] || '' : ''; } };
+  return { haupt: KI.HERKUNFT[haupt] || '', bei: k => { const h = n.src?.[g]?.[k]; return h && h !== haupt && !nutCa(n, g, k) ? KI.HERKUNFT[h] || '' : ''; } };
 }
 /* n.ohne = Zutaten, die nur in der Zubereitung stehen und deshalb nicht mitgerechnet sind. Gilt nur, solange noch gerechnete Werte da sind */
 const zuWenigText = l => `Die Werte sind möglicherweise zu niedrig. Nicht mitgerechnet: ${l.join(', ')}.`;
@@ -1152,7 +1154,7 @@ function naehrHtml(r) {
   const n = r.nutrition; if (!n || !(n.g100 || n.port)) return '';
   const pw = n.port ? ('je ' + (MENGE1[r.yieldUnit || 'Personen'] || r.yieldUnit || 'Portion').replace(/^Person$/, 'Portion') + (n.gPort ? ` (${n.gPort.toLocaleString('de-DE')} g)` : '')) : '';
   const sp = [['g100', 'je 100 g'], ['port', pw]].filter(([g]) => n[g]).map(([g, t]) => [g, t, nutHerkunft(n, g)]);
-  return `<section class="group"><div class="grouphead"><span class="grouptitle">Nährwerte</span></div><div class="card naehr"><table><thead><tr><th></th>${sp.map(([, t, h]) => `<th>${esc(t)}${h.haupt ? `<small>${h.haupt}</small>` : ''}</th>`).join('')}</tr></thead><tbody>${nutZeilen(n).map(([k, lab]) => `<tr><th>${lab}</th>${sp.map(([g, , h]) => `<td>${nutZahl(n[g], k)}${h.bei(k) && n[g][k] != null ? `<small>${h.bei(k)}</small>` : ''}</td>`).join('')}</tr>`).join('')}</tbody></table><div class="hint">${n.src ? '' : 'Ungefähre Werte. '}${zuWenig(n)}Ändern oder löschen im Bearbeiten (Stift).</div></div></section>`;
+  return `<section class="group"><div class="grouphead"><span class="grouptitle">Nährwerte</span></div><div class="card naehr"><table><thead><tr><th></th>${sp.map(([, t, h]) => `<th>${esc(t)}${h.haupt ? `<small>${h.haupt}</small>` : ''}</th>`).join('')}</tr></thead><tbody>${nutZeilen(n).map(([k, lab]) => `<tr><th>${lab}</th>${sp.map(([g, , h]) => `<td>${nutText(n, g, k)}${h.bei(k) && n[g][k] != null ? `<small>${h.bei(k)}</small>` : ''}</td>`).join('')}</tr>`).join('')}</tbody></table><div class="hint">${n.src ? '' : 'Ungefähre Werte. '}${zuWenig(n)}Ändern oder löschen im Bearbeiten (Stift).</div></div></section>`;
 }
 /* Nährwerte im Bearbeiten: selbst eintragen/ändern (z. B. aus FDDB) oder löschen */
 function naehrEdit(r) {
@@ -1219,7 +1221,7 @@ async function recipePdf(id) {
     const pw = 'je ' + (MENGE1[r.yieldUnit || 'Personen'] || r.yieldUnit || 'Portion').replace(/^Person$/, 'Portion');
     doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(110, 110, 100); platz(6);
     if (nw.g100) doc.text('je 100 g', sp[0], y + 4, { align: 'right' }); if (nw.port) doc.text(pdfTxt(pw), sp[1], y + 4, { align: 'right' }); y += 6;
-    const hk = { g100: nutHerkunft(nw, 'g100'), port: nutHerkunft(nw, 'port') }, z = (g, key) => nutZahl(nw[g], key) + (hk[g].bei(key) && nw[g]?.[key] != null ? ' *' : '');
+    const hk = { g100: nutHerkunft(nw, 'g100'), port: nutHerkunft(nw, 'port') }, z = (g, key) => nutText(nw, g, key) + (hk[g].bei(key) && nw[g]?.[key] != null ? ' *' : '');
     nutZeilen(nw).forEach(([key, lab]) => {
       platz(6); doc.setFont('helvetica', 'normal'); doc.setFontSize(11); doc.setTextColor(28, 36, 33); doc.text(pdfTxt(lab), L, y + 4);
       doc.setFont('helvetica', 'bold'); if (nw.g100) doc.text(z('g100', key), sp[0], y + 4, { align: 'right' }); if (nw.port) doc.text(z('port', key), sp[1], y + 4, { align: 'right' }); y += 6;

@@ -182,9 +182,9 @@ const KI = (() => {
       zeile = zeilen[0] || null;
       if (zeilen.length && !luecken.length) {
         const roh = zeilen.reduce((s, z) => s + z.gramm, 0), weg = roh * nw.verlust / 100, sum = Object.fromEntries(K.map(k => [k, zeilen.reduce((s, z) => s + z.gramm * z.je100[k] / 100, 0)]));
-        sum.w = Math.max(0, sum.w - weg); gramm = Math.round(roh - weg);
+        const salz = p.einzeln ? { fest: 0, rest: 0 } : salzTeile(p); sum.s += salz.fest + salz.rest; sum.w = Math.max(0, sum.w - weg); gramm = Math.round(roh - weg);
         const grob = !zeilen.every(z => z.art === 'angabe') || nw.verlust > 0;
-        const satz = (ziel, teiler) => K.forEach(k => { if (!(k === 's' && salzOffen(p))) je[ziel][k] = { wert: rund(k, sum[k] / teiler, grob), h: grob ? 's' : 'b' }; });
+        const satz = (ziel, teiler) => K.forEach(k => { if (k !== 's' || !salz.unklar) je[ziel][k] = k === 's' && salz.ca ? { wert: salzRund(sum.s / teiler), h: 's', ca: 1 } : { wert: rund(k, sum[k] / teiler, grob), h: grob ? 's' : 'b' }; });
         satz('g100', (roh - weg) / 100); if (port) satz('portion', port);
       }
       const klar = p.st?.konf === 'ja' ? [] : nw.original.filter(o => o.wert !== null && o.bezug !== 'unklar' && !(o.bezug === 'portion' && !jeStueck(p.einheit))), KJ = 4.184;
@@ -195,7 +195,28 @@ const KI = (() => {
     for (const b of ['g100', 'portion']) for (const k of K) if (k in p.hand[b]) { if (p.hand[b][k] === null) delete je[b][k]; else je[b][k] = { wert: p.hand[b][k], h: 'h' }; }
     return p.gesp ? mitBisher(p, { je, luecken, gramm, port }) : { je, luecken, gramm, port, ...(p.einzeln ? { zeile } : {}) };
   }
-  const salzOffen = p => !!p.nw?.salzOffen && !p.zutaten.some(x => x.neu?.gramm > 0 && /salz/i.test(x.t));
+  /* Salz ohne Menge: Der KI-Dienst nennt eine übliche Menge für das ganze Rezept (nw.salzGramm). Steht inzwischen eine Menge da, gilt diese. ca = nur ungefähr, Anzeige mit „~“ */
+  const SALZIG = /salz|brühe|sojaso|fond/i, NURSALZ = /salz( |,|\(|$)/i, salzRund = x => x >= 10 ? Math.round(x) : x >= 0.1 ? Math.round(x * 10) / 10 : Math.round(x * 100) / 100;
+  const SALZMASS = { TL: 6, EL: 18, Prise: 0.4, Prisen: 0.4 };
+  /** „1 TL Salz“ in Gramm, 0 bei allem anderen, auch bei Salz fürs Kochwasser */
+  function salzMenge(t) {
+    const a = ingSplit(t), m = mengeVon(a.q || ''), n = a.n || '';
+    return m > 0 && /^(\S+ )?\S*salz( |,|\(|$)/i.test(n) && !/ und |pfeffer|hirschhorn|wasser|lake/i.test(n) ? m * (GEWICHT[a.u] || SALZMASS[a.u] || 0) : 0;
+  }
+  /** Salz, das in den gezählten Zutaten noch fehlt: fest = steht als Menge da, rest = geschätzt, offen = Zeilen ohne Menge */
+  function salzTeile(p) {
+    const nw = p.nw, x = { fest: 0, rest: 0, ca: false, offen: false }; let da = 0;
+    for (const z of p.zutaten) {
+      if (!z.t.trim() || z.egal || !SALZIG.test(z.t)) continue;
+      if (z.neu ? z.neu.gramm > 0 : nw.zeilen.some(y => y.zeile === z.nr)) { if (z.neu && NURSALZ.test(z.t)) da += z.neu.gramm; continue; }
+      const g = salzMenge(z.t); if (g) { x.fest += g; if (!GEWICHT[ingSplit(z.t).u]) x.ca = true; } else x.offen = true;
+    }
+    da += x.fest; x.unklar = !!nw.salzOffen && x.offen && !da && !(nw.salzGramm > 0);
+    if (nw.salzGramm > 0 && (x.offen || (!nw.salzOffen && !da))) x.rest = Math.max(0, nw.salzGramm - da);
+    if (x.rest) x.ca = true;
+    return x;
+  }
+  const salzOffen = p => !!p.nw && salzTeile(p).unklar;
   /* Gespeichertes Rezept: Bisherige Werte gelten weiter, bis sich etwas ändert. Originale und eigene Werte bleiben immer stehen. */
   const nwGeaendert = p => p.vor.some(v => v.st === 'ja' && (v.stelle.startsWith('zutat') || v.stelle === 'menge'));
   const nwAktiv = p => p.st.nw === 'ja' || p.st.konf === 'ja' || (!!p.altNw?.src && nwGeaendert(p));
@@ -204,15 +225,19 @@ const KI = (() => {
     for (const [b, z] of [['g100', 'g100'], ['portion', 'port']]) for (const [k] of WERTE) {
       const leer = !Object.keys(e.je[b]).length; // nichts Neues berechenbar: Bisheriges nicht verlieren
       const v = a[z]?.[k], h = a.src?.[z]?.[k] || (p.altNw?.src ? '' : 'x'), fest = h === 'h' || h === 'o' && p.st.konf !== 'ja';
-      if (v != null && (!neu || fest || leer)) je[b][k] = { wert: v, h }; else if (neu && e.je[b][k]) je[b][k] = e.je[b][k];
+      if (v != null && (!neu || fest || leer)) je[b][k] = { wert: v, h, ...(k === 's' && h === 's' && a.sg ? { ca: 1 } : {}) }; else if (neu && e.je[b][k]) je[b][k] = e.je[b][k];
     }
-    return { ...e, je, roh: e.je, neu };
+    const salz = !neu && p.st.salz === 'ja' ? fehltSalz(p, e.je) : []; for (const [b] of salz) je[b].s = e.je[b].s;
+    return { ...e, je, roh: e.je, neu, salz };
   }
+  /** Schon berechnete Nährwerte, denen nur das Salz fehlt: [Bezug in der Rechnung, Bezug im Rezept] */
+  const fehltSalz = (p, je) => p.altNw?.src ? [['g100', 'g100'], ['portion', 'port']].filter(([b, z]) => p.altNw[z]?.kcal != null && p.altNw[z].s == null && je[b].s) : [];
+  const mitCa = c => (c.ca ? '~ ' : '') + komma(c.wert);
   const wieViele = n => { const z = WERTE.filter(([k]) => n.g100?.[k] != null || n.port?.[k] != null).length; return z < 8 ? 'nur ' + (['', 'ein', 'zwei', 'drei', 'vier', 'fünf', 'sechs', 'sieben'][z]) : 'acht'; };
   /** Bisher und neu nebeneinander, schon vor dem Übernehmen */
   function vergleich(p) {
     const a = p.altNw, e = rechne({ ...p, gesp: false }), [b, q, kopf] = a?.port && Object.keys(e.je.portion).length ? ['port', 'portion', portWort(p.einheit)] : ['g100', 'g100', 'je 100 g'];
-    return a ? `<table class="vgl"><thead><tr><th>${esc(kopf)}</th><th>bisher</th><th>neu</th></tr></thead><tbody>${WERTE.map(([k, l, u]) => [l, a[b]?.[k], e.je[q][k]?.wert ?? (k === 's' ? 'unbekannt' : null), u]).filter(x => x[1] != null || x[2] != null).map(([l, x, y, u]) => `<tr><th>${l}</th>${[x, y].map(z => `<td>${z == null ? '–' : z === 'unbekannt' ? z : komma(z) + ' ' + u}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '';
+    return a ? `<table class="vgl"><thead><tr><th>${esc(kopf)}</th><th>bisher</th><th>neu</th></tr></thead><tbody>${WERTE.map(([k, l, u]) => [l, a[b]?.[k] == null ? null : mitCa({ wert: a[b][k], ca: k === 's' && a.sg && a.src?.[b]?.s === 's' }), e.je[q][k] ? mitCa(e.je[q][k]) : k === 's' ? 'unbekannt' : null, u]).filter(x => x[1] != null || x[2] != null).map(([l, x, y, u]) => `<tr><th>${l}</th>${[x, y].map(z => `<td>${z == null ? '–' : z === 'unbekannt' ? z : z + ' ' + u}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '';
   }
   /* Vorschläge, die die App selbst ausrechnet, ohne KI */
   function eigene(p) {
@@ -222,6 +247,8 @@ const KI = (() => {
       if (ist > 0 && soll > 0 && (ist > soll * 1.4 || ist < soll / 1.4)) { l.push({ id: 'konf', stelle: 'nw', titel: 'Nährwerte passen nicht zu den Zutaten', grund: `In der Vorlage stehen ${komma(ist)} kcal ${b === 'g100' ? 'je 100 g' : portWort(p.einheit)}. Aus den Zutaten ergeben sich etwa ${komma(soll)} kcal.`, text: 'Werte aus den Zutaten nehmen', herkunft: roh[b].kcal.h === 'b' ? 'berechnet' : 'schaetzung', st: p.st.konf || '' }); break; }
     }
     if (p.gesp && da && !p.altNw?.src) l.push({ id: 'nw', stelle: 'nw', titel: p.altNw ? 'Nährwerte neu berechnen?' : 'Nährwerte fehlen', grund: p.altNw ? `Bisher stehen im Rezept ${wieViele(p.altNw)} ungefähre Werte. Hier sind sie mit allen fehlenden neu aus den Zutaten geschätzt. Hast du die bisherigen selbst eingetragen, wähle „Weglassen“.` : 'Aus Zutaten und Mengen lassen sie sich schätzen.', text: 'Nährwerte aus den Zutaten', herkunft: Object.values(roh.g100).some(c => c.h === 's') ? 'schaetzung' : 'berechnet', st: p.st.nw || '' });
+    const fs = p.gesp && !nwAktiv(p) ? fehltSalz(p, roh) : [];
+    if (fs.length) { const [b] = fs.at(-1), c = roh[b].s; l.push({ id: 'salz', stelle: 'nw', titel: 'Salz fehlt bei den Nährwerten', grund: (c.ca ? 'Im Rezept steht keine genaue Menge. Das ist ein üblicher Wert für so ein Gericht.' : 'Es lässt sich aus den Zutaten berechnen.') + ' Die anderen Nährwerte und deine Zutaten bleiben, wie sie sind.', text: `Salz ${mitCa(c)} g ${b === 'g100' ? 'je 100 g' : portWort(p.einheit)}`, herkunft: c.h === 's' ? 'schaetzung' : 'berechnet', st: p.st.salz || '' }); }
     return l;
   }
   const alleVor = p => [...(p.vor || []), ...(p.vor ? eigene(p) : [])];
@@ -265,6 +292,7 @@ const KI = (() => {
     const n = p.nw, x = [];
     if (n?.original.some(o => o.unsicher)) x.push('Nicht eindeutig in der Vorlage: ' + n.original.filter(o => o.unsicher).map(o => '„' + o.text + '“').join(', ') + '.');
     if (n && salzOffen(p) && !e.je.g100.s) x.push('Salz bleibt leer, weil die Menge nicht genau angegeben ist.');
+    if (Object.values(e.je).some(b => b.s?.ca)) x.push('Salz ist nur geschätzt, weil keine genaue Menge dasteht.');
     if (n && !e.port && !p.gesp) x.push('Für Werte je Portion oben die Menge eintragen.');
     if (!n) x.push('Zu diesem Rezept gibt es keine Nährwerte. Du kannst eigene eintragen.');
     const zw = nichtGerechnet(p, e);
@@ -272,7 +300,7 @@ const KI = (() => {
     if (p.gesp && e.neu && Object.values(e.je.portion).some(c => c.h === 'o' || c.h === 'h') && p.vor.some(v => v.stelle === 'menge' && v.st === 'ja')) x.push('Die Menge wurde geändert. Bitte die Originalwerte und eigenen Werte je Portion prüfen.');
     return (zw.length ? `<span class="zuwenig">${esc(zuWenigText(zw))}</span>` : '') + x.map(esc).join('<br>');
   };
-  const zelleFest = (p, e, b, k) => { const c = zelle(e, b, k), a = p.altNw?.[b === 'g100' ? 'g100' : 'port']?.[k]; return `<td>${c ? komma(c.wert) : '–'}<small>${[c && HERKUNFT[c.h], e.neu && a != null && c?.wert !== a ? 'bisher ' + komma(a) : ''].filter(Boolean).join(', ')}</small></td>`; };
+  const zelleFest = (p, e, b, k) => { const c = zelle(e, b, k), a = p.altNw?.[b === 'g100' ? 'g100' : 'port']?.[k]; return `<td>${c ? mitCa(c) : '–'}<small>${[c && HERKUNFT[c.h], e.neu && a != null && c?.wert !== a ? 'bisher ' + komma(a) : ''].filter(Boolean).join(', ')}</small></td>`; };
   function naehrPruef(p) {
     if (p.gesp) { const e = rechne(p); if (!Object.values(e.je).some(b => Object.keys(b).length) && !e.luecken.length) return '<div class="card"><div class="empty">Keine Nährwerte</div></div>';
       return `<div class="card naehr kinaehr fest"><table><thead><tr><th></th><th>je 100 g</th><th>${esc(portWort(p.einheit))}</th></tr></thead><tbody>${WERTE.map(([k, l, u]) => `<tr><th>${l} <span class="hint">${u}</span></th>${zelleFest(p, e, 'g100', k)}${zelleFest(p, e, 'portion', k)}</tr>`).join('')}</tbody></table><div id="p-luecken">${nwAktiv(p) || !p.altNw ? lueckenHtml(e) : ''}</div><div class="hint" id="p-nwhint">${hinweisNw(p, e)}</div></div>`; }
@@ -292,6 +320,7 @@ const KI = (() => {
     const e = rechne(p), n = { src: {} };
     for (const [b, ziel] of [['g100', 'g100'], ['portion', 'port']]) { const l = Object.entries(e.je[b]); if (l.length) { n[ziel] = Object.fromEntries(l.map(([k, c]) => [k, c.wert])); n.src[ziel] = Object.fromEntries(l.filter(([, c]) => HERKUNFT[c.h]).map(([k, c]) => [k, c.h])); } }
     if (!n.g100 && !n.port) return null;
+    if (Object.values(e.je).some(b => b.s?.ca)) n.sg = 1;
     const zw = nichtGerechnet(p, e); if (zw.length) n.ohne = zw;
     if (n.port && e.gramm && e.port && ['Stück', 'Brötchen', 'Brote'].includes(p.einheit)) n.gPort = Math.round(e.gramm / e.port);
     return n;
@@ -309,7 +338,8 @@ const KI = (() => {
     });
     if (!ok || !zeilen.some(z => z.w)) return null;
     const orig = p.st.konf === 'ja' ? [] : p.nw.original.map(({ naehrwert, wert, bezug }) => ({ naehrwert, wert, bezug }));
-    return { zeilen, verlust: p.nw.verlust, ...(orig.length ? { original: orig } : {}), ...(n.ohne ? { ohne: n.ohne } : {}) };
+    const sz = salzTeile(p);
+    return { zeilen, verlust: p.nw.verlust, ...(sz.rest ? { salz: Math.round((sz.rest + sz.fest) * 100) / 100, ...(sz.offen && p.nw.salzOffen ? { salzOffen: 1 } : {}) } : {}), ...(orig.length ? { original: orig } : {}), ...(n.ohne ? { ohne: n.ohne } : {}) };
   }
   const gerechnet = n => ['g100', 'port'].some(b => Object.entries(n?.src?.[b] || {}).some(([k, h]) => (h === 'b' || h === 's') && n[b]?.[k] != null));
   /** Neue Zeilen den alten zuordnen: erst gleicher Text, dann gleicher Name, dann ähnlicher Name. Ergebnis je neuer Zeile: Nummer der alten oder -1 */
@@ -326,16 +356,18 @@ const KI = (() => {
     if (nb && gerechnet(r.nutrition) && (da('ingredients') || da('serves') || da('yieldUnit'))) {
       const l = zutaten.filter(t => !ingSplit(t).head), zu = zuordnen(nb.zeilen.map(z => z.t), l), fremd = [];
       const zeilen = [], zs = [];
-      l.forEach((t, i) => { const b = nb.zeilen[zu[i]]; if (!b) { fremd.push(ingSplit(t).n || t); return; } if (!b.w) return; const g = gewicht(b.t, t, b.g); if (!(g > 0 && g <= 20000)) { fremd.push(ingSplit(t).n || t); return; } zeilen.push({ zeile: zs.length + 1, gramm: g, art: b.a, je100: Object.fromEntries(WERTE.map(([k], j) => [k, b.w[j]])) }); zs.push({ t, alt: t, nr: zs.length + 1 }); });
-      const serves = wert('serves'), p = { nw: { zeilen, fehlt: [], offen: [], original: nb.original || [], verlust: nb.verlust }, zutaten: zs, menge: String(serves || ''), einheit: wert('yieldUnit') || 'Personen', st: {}, hand: { g100: {}, portion: {} }, vor: [] };
-      const e = zeilen.length ? rechne(p) : null;
+      l.forEach((t, i) => { const b = nb.zeilen[zu[i]]; if (b ? !b.w : salzMenge(t)) { zs.push({ t, alt: t, nr: zs.length + 1 }); return; } if (!b) { fremd.push(ingSplit(t).n || t); return; } const g = gewicht(b.t, t, b.g); if (!(g > 0 && g <= 20000)) { fremd.push(ingSplit(t).n || t); return; } zeilen.push({ zeile: zs.length + 1, gramm: g, art: b.a, je100: Object.fromEntries(WERTE.map(([k], j) => [k, b.w[j]])) }); zs.push({ t, alt: t, nr: zs.length + 1 }); });
+      const serves = wert('serves'), p = { nw: { zeilen, fehlt: [], offen: [], original: nb.original || [], verlust: nb.verlust, ...(nb.salz ? { salzGramm: nb.salz * zeilen.reduce((s, z) => s + z.gramm, 0) / nb.zeilen.reduce((s, z) => s + (z.g || 0), 0), salzOffen: !!nb.salzOffen } : {}) }, zutaten: zs, menge: String(serves || ''), einheit: wert('yieldUnit') || 'Personen', st: {}, hand: { g100: {}, portion: {} }, vor: [] };
+      const e = zeilen.length ? rechne(p) : null, salzNeu = l.some(t => salzMenge(t) && !(r.ingredients || []).includes(t)); // jetzt mit Menge: Salz ist nicht mehr unbekannt
       if (e) {
         const n = clone(r.nutrition);
         for (const [b, q] of [['g100', 'g100'], ['port', 'portion']]) {
           if (b === 'port' && !n.port && serves && !r.serves) { n.port = {}; n.src.port = {}; for (const k in e.je[q]) if (k !== 's' || n.g100?.s != null) { n.port[k] = e.je[q][k].wert; n.src.port[k] = e.je[q][k].h; } }
           else for (const k of Object.keys(n[b] || {})) if (['b', 's'].includes(n.src[b]?.[k])) { const c = e.je[q][k]; if (c) { n[b][k] = c.wert; n.src[b][k] = c.h; } else { delete n[b][k]; delete n.src[b][k]; } }
+          if (salzNeu && n[b] && n[b].s == null && e.je[q].s && Object.values(n.src[b] || {}).some(h => h === 'b' || h === 's')) { n[b].s = e.je[q].s.wert; n.src[b].s = e.je[q].s.h; }
           if (n[b] && !Object.keys(n[b]).length) { delete n[b]; delete n.src[b]; }
         }
+        if (Object.values(e.je).some(c => c.s?.ca)) n.sg = 1; else delete n.sg;
         delete n.gPort; if (n.port && e.gramm && e.port && ['Stück', 'Brötchen', 'Brote'].includes(p.einheit)) n.gPort = Math.round(e.gramm / e.port);
         const ohne = [...new Set([...(nb.ohne || []).filter(x => !l.some(t => gleicheZutat(norm(ingSplit(t).n || t), norm(x)))), ...fremd])]; if (ohne.length) n.ohne = ohne; else delete n.ohne;
         if (n.g100 || n.port) { neu.nutrition = n; if (n.port) neu.nutritionBasis = { ingredients: zutaten, serves: serves || null }; }
@@ -379,6 +411,7 @@ const KI = (() => {
     if (ja(['menge'])) { patch.serves = +p.menge; patch.yieldUnit = p.einheit; }
     if (ja(['zeit'])) { const t = patch.times = clone(r.times || {}); for (const v of p.vor) if (v.st === 'ja' && v.stelle === 'zeit') { t[v.zeitart] = p.zeiten[v.zeitart].min; if (t.orig) { delete t.orig[v.zeitart]; if (!Object.keys(t.orig).length) delete t.orig; } } }
     if (rechne(p).neu) { const n = naehrSpeichern(p); if (n) { patch.nutrition = n; if (n.port) patch.nutritionBasis = { ingredients: patch.ingredients || r.ingredients, serves: patch.serves || r.serves || null }; } }
+    else if (rechne(p).salz.length) { const e = rechne(p), n = patch.nutrition = clone(r.nutrition); for (const [b, z] of e.salz) { n[z].s = e.je[b].s.wert; n.src[z] = { ...n.src[z], s: e.je[b].s.h }; if (e.je[b].s.ca) n.sg = 1; } } // nur ergänzt, nutritionBasis bleibt: Die übrigen Werte sind nicht neu gerechnet
     const nb = basisAus(p, patch.nutrition || r.nutrition); if (nb) patch.nwBasis = nb;
     const vorher = Object.fromEntries(FELDER.filter(f => f in patch).map(f => [f, r[f] === undefined ? null : clone(r[f])]));
     patch.ki = { am: heute(), liste: [...pl, ...(r.ki?.liste || [])].slice(0, 40), vorher: { ...vorher, ki: r.ki ? { am: r.ki.am, liste: r.ki.liste } : null } };

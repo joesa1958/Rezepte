@@ -52,6 +52,14 @@ Nur Backofen, Zeit und Thermomix werden eigens angezeigt. Die bisherige automati
 
 Mit Playwright und Chromium prüft `python tests/schritte.py` beide Ansichten. Eine lokale Rezeptdatei als optionales Argument ermöglicht zusätzlich die Prüfung aller gespeicherten Schritte ohne Dropbox-Zugriff.
 
+## V73 · Salz wird geschätzt statt „unbekannt“ (1.1.2027)
+
+- Steht bei Salz, Brühe oder Ähnlichem keine Menge, schätzt die KI beim Import und beim Prüfen eine übliche Menge. Die App zeigt „~ 1,5 g“. Die Zutatenliste bleibt unverändert.
+- Steht eine Menge da oder wird sie nachgetragen (auch „1 TL Salz“), gilt diese. Originalwerte und von Hand eingetragene Werte bleiben.
+- Schon mit V72 geprüfte Rezepte: „Mit KI prüfen und ergänzen“ schlägt nur das fehlende Salz vor, alle anderen Werte bleiben.
+- Übergabe an GutEssen unverändert: In `nutrition` stehen weiter nur Zahlen, `nutritionBasis` ändert sich durch das Salz nicht. Der Test liest die Werte so wie GutEssen V71.
+- Braucht den KI-Dienst mit dem Feld `salz`. Ältere Dienste oder Apps arbeiten weiter, dann bleibt Salz „unbekannt“.
+
 ## V72 · KI prüft Rezepte und schlägt Ergänzungen vor (abgenommen und veröffentlicht am 31.12.2026)
 
 - Beim KI-Import prüft die KI im selben Auftrag auf Lücken, Widersprüche und unplausible Angaben. Jeder Vorschlag zeigt seine Herkunft (aus der Zubereitung, berechnet, KI-Schätzung) und wird einzeln übernommen, geändert oder verworfen. Offene Vorschläge werden nicht gespeichert.
