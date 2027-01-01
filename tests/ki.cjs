@@ -320,6 +320,10 @@ const T = {
     await page.getByRole('button', { name: 'Übernehmen', exact: true }).last().click(); await page.getByRole('heading', { name: 'Noch ein Rezept?' }).waitFor(); await gespeichert(page); await bild(page, '33-pdf-weiter'); await los(page); await pruef(page); assert.equal(d.ki[2].nur, 'Suppe'); assert.equal(d.ki[2].bilder.length, 2);
     await page.getByRole('button', { name: 'Übernehmen', exact: true }).last().click(); await page.locator('.rtitle').waitFor(); await gespeichert(page); const l = Object.values(doc(d).recipes).filter(y => y.id !== 'alt'); assert.deepEqual(l.map(r => r.name).sort(), ['Brot', 'Suppe']); assert.ok(l.every(r => r.pdf.includes(r.id))); assert.equal(await page.evaluate(() => KI.entwurf()), false); assert.equal(d.ki.length, 3); await ruhig(x);
   },
+  async 'PDF-Funktion lädt nicht: eigene Meldung, kein KI-Aufruf'() {
+    const x = await app(); const { page, d } = x; await page.route('**/lib/pdf.min.mjs', r => r.fulfill({ status: 404, body: '' }));
+    await pdfRein(page, pdf(['Brot'])); await page.getByText('PDF-Funktion konnte nicht geladen werden').waitFor(); await los(page); assert.deepEqual(d.ki, []);
+  },
   async 'PDF: lange Datei mit Seitenwahl, kaputte Datei, gescannt ohne Text, verwerfen'() {
     const x = await app(); const { page, d } = x; await pdfRein(page, Buffer.from('kein pdf')); await page.getByText('kann die App nicht lesen').waitFor(); await los(page); assert.deepEqual(d.ki, []);
     await pdfRein(page, pdf(Array.from({ length: 15 }, (_, i) => 'Nr ' + (i + 1)))); await page.getByText('höchstens 12 auf einmal').waitFor(); await bild(page, '34-pdf-seiten'); const s = page.locator('[data-kis]'); await s.nth(0).fill('2'); await s.nth(1).fill('15'); await los(page); await page.getByText('Bitte höchstens 12 Seiten').waitFor(); assert.deepEqual(d.ki, []);
