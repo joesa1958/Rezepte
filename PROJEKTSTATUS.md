@@ -52,6 +52,12 @@ Nur Backofen, Zeit und Thermomix werden eigens angezeigt. Die bisherige automati
 
 Mit Playwright und Chromium prüft `python tests/schritte.py` beide Ansichten. Eine lokale Rezeptdatei als optionales Argument ermöglicht zusätzlich die Prüfung aller gespeicherten Schritte ohne Dropbox-Zugriff.
 
+## V74 · Verbrauch zurücksetzen (1.1.2027)
+
+- Einstellungen, „Kosten“: „Zurücksetzen“ bei „Bisher verbraucht“, mit Nachfrage, wie in GutEssen V73. Danach 0,00 $ und neues „Erfasst seit“. Das Budget bis zur Kostengrenze beginnt von vorn, für beide iPhones.
+- Die Zahl liegt beim KI-Dienst (`POST /v1/zuruecksetzen`). Frühere Buchungen bleiben dort stehen, eine Sicherheitssperre bleibt bestehen. Während eines laufenden Auftrags geht es nicht.
+- Ohne neuen KI-Dienst fehlt die Taste, sonst ändert sich nichts.
+
 ## V73 · Salz wird geschätzt statt „unbekannt“ (1.1.2027)
 
 - Steht bei Salz, Brühe oder Ähnlichem keine Menge, schätzt die KI beim Import und beim Prüfen eine übliche Menge. Die App zeigt „~ 1,5 g“. Die Zutatenliste bleibt unverändert.

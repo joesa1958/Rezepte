@@ -8,7 +8,7 @@ const KI = (() => {
   const WERTE = [['kcal', 'Energie', 'kcal'], ['e', 'Eiweiß', 'g'], ['f', 'Fett', 'g'], ['kh', 'Kohlenhydrate', 'g'], ['z', 'davon Zucker', 'g'], ['b', 'Ballaststoffe', 'g'], ['s', 'Salz', 'g'], ['w', 'Wasser', 'g']];
   const HERKUNFT = { o: 'aus der Vorlage', b: 'berechnet', s: 'geschätzt', h: 'von Hand' };
   const ZEITEN = ['arbeit', 'garen', 'ruhe', 'gesamt'];
-  const S = { fotos: [], name: '', kat: '', lauf: null, fehler: null, p: null, orig: true, ort: null, weg: false, del: null, speichert: false, stand: null, standAt: 0, laedt: false, neuerCode: '', zeigCode: false, codeWeg: false, pruefId: null };
+  const S = { fotos: [], name: '', kat: '', lauf: null, fehler: null, p: null, orig: true, ort: null, weg: false, del: null, speichert: false, stand: null, standAt: 0, laedt: false, neuerCode: '', zeigCode: false, codeWeg: false, nullen: '', pruefId: null };
 
   /* ---------- Einstellungen dieses Geräts ---------- */
   const an = () => lsGet('kiAn', false) === true;
@@ -511,6 +511,9 @@ const KI = (() => {
     codeAbbruch: () => { S.neuerCode = ''; render(); },
     codeKopieren: async () => { try { await navigator.clipboard.writeText(($('#ki-code')?.value || code()).trim()); toast('Zugangscode kopiert'); } catch (e) { toast('Kopieren ging nicht. Bitte den Code von Hand markieren.'); } },
     codeSpeichern: () => { const c = ($('#ki-code')?.value || '').trim(); if (!/^[\x21-\x7e]{20,200}$/.test(c)) { toast('Der Code braucht mindestens 20 Zeichen, ohne Leerzeichen'); return; } lsSet('kiCode', c); S.neuerCode = ''; S.stand = null; S.standAt = 0; render(); toast('Zugangscode auf diesem Gerät gespeichert'); },
+    nullen: () => { S.nullen = 'frage'; render(); },
+    nullNein: () => { S.nullen = ''; render(); },
+    nullJa: zuruecksetzen,
     codeWeg: () => { if (!S.codeWeg) { S.codeWeg = true; render(); return; } lsDel('kiCode'); S.codeWeg = false; S.stand = null; render(); toast('Zugangscode von diesem Gerät entfernt'); },
     standNeu: () => { S.stand = null; S.standAt = 0; render(); }
   };
@@ -657,6 +660,18 @@ const KI = (() => {
     let s; try { s = await (await fetch(DIENST + '/v1/stand', { signal: stop.signal, cache: 'no-store', referrerPolicy: 'no-referrer', headers: { Authorization: 'Bearer ' + c } })).json(); } catch (e) { s = { fehler: navigator.onLine === false ? 'offline' : 'verbindung' }; }
     clearTimeout(uhr); S.laedt = false; if (c !== code()) return; S.stand = s; if (route().v === 'settings' && !typing()) render();
   }
+  /** Verbrauch wieder ab 0 zählen. Die Zahl kommt immer vom Dienst, nie aus der App. */
+  async function zuruecksetzen() {
+    if (S.nullen === 'laeuft') return;
+    if (navigator.onLine === false) { toast('Kein Internet. Es wurde nichts zurückgesetzt.'); return; }
+    S.nullen = 'laeuft'; render();
+    const c = code(), stop = new AbortController(), uhr = setTimeout(() => stop.abort(), 15000); let s;
+    try { s = await (await fetch(DIENST + '/v1/zuruecksetzen', { method: 'POST', signal: stop.signal, cache: 'no-store', referrerPolicy: 'no-referrer', headers: { Authorization: 'Bearer ' + c } })).json(); } catch (e) { s = { fehler: 'verbindung' }; }
+    clearTimeout(uhr); S.nullen = ''; if (c !== code()) return;
+    const ok = typeof s.gesamtUsd === 'number'; S.stand = ok ? s : null; S.standAt = ok ? Date.now() : 0; // sonst den wahren Stand neu holen
+    toast(ok ? 'Verbrauch zurückgesetzt' : s.fehler === 'laeuft' ? 'Gerade läuft noch ein KI-Auftrag. Bitte in ein paar Minuten noch einmal.' : 'Das hat nicht geklappt. Bitte den angezeigten Verbrauch prüfen.');
+    if (route().v === 'settings') render();
+  }
   const geld = n => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' $';
   const SPERRE = { kosten_ueber_reservierung: 'Ein Auftrag war teurer als vorher berechnet.', kosten_unbekannt: 'Bei einem Auftrag kam keine brauchbare Kostenangabe zurück.', kasse_neu: 'Der bisherige Verbrauch ist dem Dienst nicht bekannt.' };
   const warnung = (t, x) => `<div class="card kiwarn"><div class="para"><b>${t}</b><br>${x}</div></div>`;
@@ -668,7 +683,8 @@ const KI = (() => {
     const sp = s.sperre, voll = s.gesamtUsd !== null && s.gesamtUsd >= s.gesamtlimitUsd;
     return `${sp ? warnung('Sicherheitssperre aktiv', `${SPERRE[sp.grund] || 'Bei einem Auftrag passten die Kosten nicht zur Berechnung.'} Bis das geklärt ist, nimmt der Dienst keine KI-Aufträge an. Bitte im Projekt „Rezepte-App“ Bescheid geben. ${sp.nummer ? `Aufheben erst nach der Klärung: bei Cloudflare SPERRE_FREIGABE auf ${Number(sp.nummer)} setzen.` : ''}`) + nochmal : !s.kiAktiv ? warnung('KI ist bei Cloudflare ausgeschaltet', 'Dort steht KI_AKTIV auf „nein“. Es werden keine Aufträge angenommen.') : voll ? warnung('Kostengrenze erreicht', 'Es werden keine KI-Aufträge mehr angenommen, bis du die Grenze erhöhst.') : ''}
       <div class="card"><div class="para"><div class="wert"><span>Bisher verbraucht</span><b>${s.gesamtUsd === null ? 'unbekannt' : geld(s.gesamtUsd)} von ${geld(s.gesamtlimitUsd)}</b></div><div class="balken"><i style="width:${Math.min(100, (s.gesamtUsd || 0) / (s.gesamtlimitUsd || 1) * 100)}%"></i></div></div>
-      ${s.letzterUsd === null ? '' : `<div class="para" style="border-top:1px solid var(--line2)"><div class="wert"><span>Letzter Auftrag</span><b>${geld(s.letzterUsd)}</b></div></div>`}</div>`;
+      ${s.letzterUsd === null ? '' : `<div class="para" style="border-top:1px solid var(--line2)"><div class="wert"><span>Letzter Auftrag</span><b>${geld(s.letzterUsd)}</b></div></div>`}
+      ${!s.seit || !(s.gesamtUsd > 0) ? '' : S.nullen ? `<div class="field"><span>Verbrauch auf 0,00 $ zurücksetzen?</span><span class="hint" style="padding:0">Gilt für beide iPhones. Das Budget bis zur Kostengrenze beginnt von vorn. Dein Guthaben bei Anthropic ändert sich nicht.</span><div class="kiknoepfe"><button class="secondary danger" data-ki="nullJa"${S.nullen === 'laeuft' ? ' disabled' : ''}>${S.nullen === 'laeuft' ? 'Wird zurückgesetzt …' : 'Ja, zurücksetzen'}</button><button class="secondary" data-ki="nullNein"${S.nullen === 'laeuft' ? ' disabled' : ''}>Abbrechen</button></div></div>` : '<div class="kinull"><button class="textbtn danger" data-ki="nullen">Zurücksetzen</button></div>'}</div>`;
   }
   function einstellungen() {
     if (an() && code()) setTimeout(standHolen, 0);
@@ -680,8 +696,8 @@ const KI = (() => {
       : '<div class="field"><label>Zugangscode</label><span class="hint" style="padding:0">Einmal je iPhone. Er schützt dein Guthaben vor Fremden und ist nicht der API-Schlüssel.</span><div class="kiknoepfe"><button class="primary" data-ki="codeEingeben">Vorhandenen Code eingeben</button><button class="secondary" data-ki="codeNeu">Neuen Code erzeugen</button></div></div>';
     return gruppe('KI-Import', `<div class="card"><div class="schalter"><span id="s-ki">Rezepte mit KI auslesen</span><button role="switch" aria-checked="${an()}" aria-labelledby="s-ki" data-ki="schalter"></button></div>${an() ? codeFeld : ''}</div>
       <p class="hint" style="margin:0">${an() ? 'Fotos gehen nur an Anthropic, wenn du „Mit KI auslesen“ antippst.' : 'Ausgeschaltet. „Neues Rezept“ sieht aus wie bisher.'}</p>`)
-      + (an() && c && !neu ? gruppe('Kosten', `${zustand()}<div class="card">${link(CLOUDFLARE, 'Kostengrenze bei Cloudflare ändern')}${link(GUTHABEN, 'Guthaben bei Anthropic ansehen')}</div><p class="hint" style="margin:0">Das Restguthaben zeigt nur Anthropic an. Es wird nie automatisch aufgeladen.</p>`) : '');
+      + (an() && c && !neu ? gruppe('Kosten', `${zustand()}<div class="card">${link(CLOUDFLARE, 'Kostengrenze bei Cloudflare ändern')}${link(GUTHABEN, 'Guthaben bei Anthropic ansehen')}</div><p class="hint" style="margin:0">${S.stand?.seit ? `Erfasst seit ${S.stand.seit.split('-').map(Number).reverse().join('.')}. ` : ''}Das Restguthaben zeigt nur Anthropic an. Es wird nie automatisch aufgeladen.</p>`) : '');
   }
   const beschaeftigt = () => !!S.lauf || S.speichert || (route().v === 'new' && S.fotos.length > 0);
-  return { WERTE, HERKUNFT, an, name: () => S.fotos.length ? S.name : '', entwurf: () => !!S.p, laden, allesWeg, nachziehen, amRezept, ansicht, karte, neuHtml, neuKnopf, originale, einstellungen, beschaeftigt, laeuft: () => !!S.lauf, verlassen: () => { S.wieder = null; S.codeWeg = false; S.neuerCode = ''; S.weg = false; zu(); }, rechne, uebertragen, rezeptAus };
+  return { WERTE, HERKUNFT, an, name: () => S.fotos.length ? S.name : '', entwurf: () => !!S.p, laden, allesWeg, nachziehen, amRezept, ansicht, karte, neuHtml, neuKnopf, originale, einstellungen, beschaeftigt, laeuft: () => !!S.lauf, verlassen: () => { S.wieder = null; S.codeWeg = false; if (S.nullen === 'frage') S.nullen = ''; S.neuerCode = ''; S.weg = false; zu(); }, rechne, uebertragen, rezeptAus };
 })();
