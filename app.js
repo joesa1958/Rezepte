@@ -913,7 +913,7 @@ function route() {
 }
 const refreshBtn = () => `<button class="iconbtn" data-act="refresh" aria-label="Aktualisieren">${I.refresh}</button>`;
 function topBar(backHref, backLabel, right = '') {
-  return `<div class="bar">${backHref ? `<a class="iconbtn backbtn" href="${backHref}" aria-label="Zurück${backLabel ? ' zu ' + esc(backLabel) : ''}">${I.back}</a>` : backLabel === 'app' ? '<span class="name"><span class="appicon" aria-hidden="true"></span>Rezepte</span>' : '<span></span>'}<div class="icons">${right}</div></div>`; // Zurück nur als runder Pfeil wie in „Unterwegs“
+  return `<div class="bar">${backHref ? `<a class="iconbtn backbtn" href="${backHref}" aria-label="Zurück${backLabel ? ' zu ' + esc(backLabel) : ''}">${I.back}</a>` : backLabel === 'app' ? '<span class="name"><span class="appicon" aria-hidden="true"></span>GutKochen</span>' : '<span></span>'}<div class="icons">${right}</div></div>`; // Zurück nur als runder Pfeil wie in „Unterwegs“
 }
 const foot = () => `<a class="foot" href="#/einstellungen" data-status></a>`;
 
@@ -1473,8 +1473,8 @@ const wheelPos = {};
 function vLogin() {
   const code = !mitRueckweg() || (lsGet('verifier', null) && !lsGet('withRedirect', false));
   return `<div class="screen"><div class="run" style="justify-content:center;text-align:center;align-items:center;gap:16px">
-    <img src="apple-touch-icon.png?v=1" alt="" style="width:96px;height:96px;border-radius:22px">
-    <h2 style="margin:0;font-size:26px">Rezepte</h2>
+    <img src="apple-touch-icon.png?v=gut20270101" alt="" style="width:96px;height:96px;border-radius:22px">
+    <h2 style="margin:0;font-size:26px">GutKochen</h2>
     <p class="sub" style="max-width:320px">Die Rezepte liegen in eurer Dropbox. Ohne Verbindung wird nichts angezeigt.</p>
     <a class="primary" data-act="login" href="${esc(loginHref(mitRueckweg()))}" ${!mitRueckweg() ? 'target="_blank" rel="noopener"' : ''} style="max-width:340px">Verbindung zur Dropbox herstellen</a>
     ${code ? `<form class="field" data-act="code" style="width:100%;max-width:340px;border:0;padding:0"><label for="code">Nach der Anmeldung zeigt Dropbox einen Code. Kopieren und hier einfügen:</label>
@@ -1507,7 +1507,7 @@ function vSettings() {
           <input type="file" id="importfile" accept=".json,application/json" hidden></div>
       </section>
       <section class="group"><div class="grouphead"><span class="grouptitle">Tipp</span></div>
-        <div class="card"><div class="para">In Safari über <b>Teilen › Zum Home-Bildschirm</b> ablegen – dann startet die Rezepte-App wie eine App und bleibt angemeldet.</div></div>
+        <div class="card"><div class="para">In Safari über <b>Teilen › Zum Home-Bildschirm</b> ablegen – dann startet GutKochen wie eine App und bleibt angemeldet.</div></div>
       </section>
       <p class="hint" style="text-align:center">Version ${APP_VERSION}</p>
     </main>
