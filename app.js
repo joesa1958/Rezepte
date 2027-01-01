@@ -9,7 +9,7 @@ const ECHT_PATH = '/rezepte.json';
 const DATA_PATH = TEST ? '/rezepte-test.json' : ECHT_PATH;
 const PHOTO_DIR = TEST ? '/rezepte-test' : '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 76;
+const APP_VERSION = 77;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);

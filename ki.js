@@ -41,7 +41,7 @@ const KI = (() => {
   }
   const bildWeg = () => { if (S.bild) URL.revokeObjectURL(S.bild.url); S.bild = null; };
   function leeren() { S.fotos.forEach(f => URL.revokeObjectURL(f.url)); bildWeg(); pdfZu(); Object.assign(S, { art: 'foto', link: '', pdf: null, pdfFehler: '', auswahl: null, wahl: 0, bild: null, fotos: [], name: '', kat: '', p: null, fehler: null, ort: null, weg: false, del: null, orig: true, pruefId: null }); }
-  async function allesWeg() { S.lauf?.stop.abort(); S.lauf = null; leeren(); S.stand = null; S.neuerCode = ''; lsDel('kiCode'); lsDel('kiAn'); await entwurfWeg(); }
+  async function allesWeg() { S.lauf?.stop.abort(); S.lauf = null; leeren(); S.stand = null; S.neuerCode = ''; lsDel('kiSaldo'); lsDel('kiCode'); lsDel('kiAn'); await entwurfWeg(); }
 
   /* ---------- Fotos ---------- */
   async function fotosDazu(dateien) {
@@ -655,11 +655,13 @@ const KI = (() => {
     codeEingeben: () => { S.neuerCode = ' '; render(); $('#ki-code')?.focus(); },
     codeAbbruch: () => { S.neuerCode = ''; render(); },
     codeKopieren: async () => { try { await navigator.clipboard.writeText(($('#ki-code')?.value || code()).trim()); toast('Zugangscode kopiert'); } catch (e) { toast('Kopieren ging nicht. Bitte den Code von Hand markieren.'); } },
-    codeSpeichern: () => { const c = ($('#ki-code')?.value || '').trim(); if (!/^[\x21-\x7e]{20,200}$/.test(c)) { toast('Der Code braucht mindestens 20 Zeichen, ohne Leerzeichen'); return; } lsSet('kiCode', c); S.neuerCode = ''; S.stand = null; S.standAt = 0; render(); toast('Zugangscode auf diesem Gerät gespeichert'); },
+    codeSpeichern: () => { const c = ($('#ki-code')?.value || '').trim(); if (!/^[\x21-\x7e]{20,200}$/.test(c)) { toast('Der Code braucht mindestens 20 Zeichen, ohne Leerzeichen'); return; } if (c !== code()) lsDel('kiSaldo'); lsSet('kiCode', c); S.neuerCode = ''; S.stand = null; S.standAt = 0; render(); toast('Zugangscode auf diesem Gerät gespeichert'); },
     nullen: () => { S.nullen = 'frage'; render(); },
     nullNein: () => { S.nullen = ''; render(); },
     nullJa: zuruecksetzen,
-    codeWeg: () => { if (!S.codeWeg) { S.codeWeg = true; render(); return; } lsDel('kiCode'); S.codeWeg = false; S.stand = null; render(); toast('Zugangscode von diesem Gerät entfernt'); },
+    codeWeg: () => { if (!S.codeWeg) { S.codeWeg = true; render(); return; } lsDel('kiSaldo'); lsDel('kiCode'); S.codeWeg = false; S.stand = null; render(); toast('Zugangscode von diesem Gerät entfernt'); },
+    saldoSet: kiSaldoSpeichern,
+    saldoDel: () => { lsDel('kiSaldo'); render(); },
     standNeu: () => { S.stand = null; S.standAt = 0; render(); }
   };
   document.addEventListener('click', e => { const b = e.target.closest('[data-ki]'); if (b && A[b.dataset.ki]) A[b.dataset.ki](b.dataset); });
@@ -847,7 +849,47 @@ const KI = (() => {
   const geld = n => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' $';
   const SPERRE = { kosten_ueber_reservierung: 'Ein Auftrag war teurer als vorher berechnet.', kosten_unbekannt: 'Bei einem Auftrag kam keine brauchbare Kostenangabe zurück.', kasse_neu: 'Der bisherige Verbrauch ist dem Dienst nicht bekannt.' };
   const warnung = (t, x) => `<div class="card kiwarn"><div class="para"><b>${t}</b><br>${x}</div></div>`;
-  function zustand() {
+  function kiSaldoLesen(raw) {
+  const x = raw.trim().replace(',', '.');
+  return /^\d{1,7}(?:\.\d{1,2})?$/.test(x) ? Math.round(Number(x)*100) : null;
+}
+function kiSaldoStand(s) {
+  return s && !s.fehler && Number.isFinite(s.gesamtUsd) && s.gesamtUsd >= 0 &&
+    Number.isFinite(s.gesamtlimitUsd) && s.gesamtlimitUsd >= 0;
+}
+function kiSaldoSpeichern() {
+  const s = S.stand, cents = kiSaldoLesen($('#ki-saldo')?.value || '');
+  if (cents === null) return toast('Bitte einen Betrag wie 12,50 eingeben.');
+  if (!kiSaldoStand(s)) return toast('Bitte zuerst den Verbrauch aktualisieren.');
+  const at = Date.now();
+  lsSet('kiSaldo', { cents, at, verbrauch: s.gesamtUsd, seit: s.seit || '' });
+  if (lsGet('kiSaldo', null)?.at !== at) return toast('Speichern auf diesem Gerät fehlgeschlagen.');
+  render();
+}
+function kiSaldoVergleich(s, b) {
+  if (!b || !Number.isSafeInteger(b.cents) || b.cents < 0 || !Number.isFinite(b.verbrauch) || !Number.isFinite(b.at)) return '';
+  if (!kiSaldoStand(s)) return 'Vergleich erst möglich, wenn Verbrauch und Grenze vorliegen.';
+  if ((s.seit || '') !== b.seit || s.gesamtUsd < b.verbrauch) return 'Zähler wurde zurückgesetzt. Bitte das aktuelle Guthaben neu eintragen.';
+  const rest = Math.max(0, b.cents - Math.round((s.gesamtUsd - b.verbrauch)*100));
+  const limit = Math.round(s.gesamtlimitUsd*100);
+  const offen = Math.max(0, Math.round((s.gesamtlimitUsd - s.gesamtUsd)*100));
+  const hinweis = limit > rest ? warnung('Kostengrenze höher als das geschätzte Guthaben',
+    offen > rest ? 'Für das verbleibende Budget fehlen voraussichtlich ' + geld((offen-rest)/100) + '.' :
+    'Das noch verfügbare Budget ist voraussichtlich gedeckt.') : '';
+  return hinweis + '<div class="card"><div class="para">Geschätztes Guthaben <b>' + geld(rest/100) +
+    '</b><br>Bis zur Kostengrenze übrig <b>' + geld(offen/100) + '</b><br><span class="hint">Eingetragen am ' +
+    new Date(b.at).toLocaleDateString('de-DE') + ' · ' + geld(b.cents/100) + '</span></div></div>';
+}
+function kiSaldoFeld(s) {
+  const b = lsGet('kiSaldo', null);
+  return `<div aria-live="polite">${kiSaldoVergleich(s,b)}</div>
+    <div class="card"><div class="field"><label for="ki-saldo">Guthaben bei Anthropic in US-Dollar</label>
+    <span class="hint">Aktuellen Betrag beim Anbieter ablesen und hier eintragen. Nur auf diesem Gerät gespeichert. Die Schätzung zieht den weiteren Verbrauch dieser App ab. Nach Aufladungen oder anderen Ausgaben bitte neu eintragen.</span>
+    ${kiSaldoStand(s) ? '<input id="ki-saldo" inputmode="decimal" autocomplete="off" placeholder="z. B. 12,50" maxlength="10">' : ''}
+    <div class="kiknoepfe">${kiSaldoStand(s) ? '<button type="button" class="secondary" data-ki="saldoSet">Speichern und prüfen</button>' : ''}
+    ${b ? '<button type="button" class="textbtn" data-ki="saldoDel">Eintrag entfernen</button>' : ''}</div></div></div>`;
+}
+function zustand() {
     const s = S.stand; if (!s) return '<div class="card"><div class="para">Verbrauch wird geholt …</div></div>';
     const t = { zugangscode: ['Zugangscode stimmt nicht', 'Der Code auf diesem Gerät passt nicht zu dem bei Cloudflare. Direkt nach dem Hinterlegen dauert es etwa eine Minute, bis er überall gilt.'], zu_viele_versuche: ['Sperre nach falschen Codes', 'Der Zugangscode war zu oft falsch. Der Dienst macht für deinen Internetanschluss 15 Minuten Pause. Danach geht es von selbst weiter.'], nicht_eingerichtet: ['Noch kein Zugangscode bei Cloudflare', 'Bitte den Code dort als ZUGANGSCODE hinterlegen.'], einstellung_fehlt: ['Einstellung ungültig', 'Bei Cloudflare fehlt ein gültiger Wert für GESAMTLIMIT_USD. Erlaubt sind höchstens zwei Nachkommastellen.'], offline: ['Kein Internet', 'Der Verbrauch kann gerade nicht geholt werden.'] }[s.fehler];
     const nochmal = '<button class="secondary" data-ki="standNeu">Noch einmal prüfen</button>';
@@ -868,7 +910,7 @@ const KI = (() => {
       : '<div class="field"><label>Zugangscode</label><span class="hint" style="padding:0">Einmal je iPhone. Er schützt dein Guthaben vor Fremden und ist nicht der API-Schlüssel.</span><div class="kiknoepfe"><button class="primary" data-ki="codeEingeben">Vorhandenen Code eingeben</button><button class="secondary" data-ki="codeNeu">Neuen Code erzeugen</button></div></div>';
     return gruppe('KI-Import', `<div class="card"><div class="schalter"><span id="s-ki">Rezepte mit KI auslesen</span><button role="switch" aria-checked="${an()}" aria-labelledby="s-ki" data-ki="schalter"></button></div>${an() ? codeFeld : ''}</div>
       <p class="hint" style="margin:0">${an() ? 'Fotos, PDF-Seiten und Webseiten gehen nur an Anthropic, wenn du „Mit KI auslesen“ antippst.' : 'Ausgeschaltet. „Neues Rezept“ sieht aus wie bisher.'}</p>`)
-      + (an() && c && !neu ? gruppe('Kosten', `${zustand()}<div class="card">${link(CLOUDFLARE, 'Kostengrenze bei Cloudflare ändern')}${link(GUTHABEN, 'Guthaben bei Anthropic ansehen')}</div><p class="hint" style="margin:0">${S.stand?.seit ? `Erfasst seit ${S.stand.seit.split('-').map(Number).reverse().join('.')}. ` : ''}Das Restguthaben zeigt nur Anthropic an. Es wird nie automatisch aufgeladen.</p>`) : '');
+      + (an() && c && !neu ? gruppe('Kosten', `${zustand()}<div class="card">${link(CLOUDFLARE, 'Kostengrenze bei Cloudflare ändern')}<div class="para" style="overflow-wrap:anywhere">In Cloudflare den Worker <b>rezepte-ki</b> wählen. Unter <b>Settings → Runtime variables and secrets → Production</b> bei <b>GESAMTLIMIT_USD</b> auf den Stift tippen. Betrag in US-Dollar ohne $-Zeichen eingeben, z. B. 15.50, und mit <b>Deploy</b> bestätigen. Fehlt der Eintrag, über „Add variable“ als Text anlegen.</div>${link(GUTHABEN, 'Guthaben bei Anthropic ansehen')}</div>${kiSaldoFeld(S.stand)}<p class="hint" style="margin:0">${S.stand?.seit ? `Erfasst seit ${S.stand.seit.split('-').map(Number).reverse().join('.')}. ` : ''}Den aktuellen Kontostand siehst du bei Anthropic.</p>`) : '');
   }
   const beschaeftigt = () => !!S.lauf || S.speichert || (route().v === 'new' && (S.fotos.length > 0 || !!S.pdf));
   return { WERTE, HERKUNFT, an, name: () => S.fotos.length || S.link || S.pdf ? S.name : '', link: () => S.link, entwurf: () => !!(S.p || S.auswahl), adresse, pdfDatei: () => S.pdf?.daten ? new File([S.pdf.daten], S.pdf.name, { type: 'application/pdf' }) : null, laden, allesWeg, nachziehen, amRezept, ansicht, karte, neuHtml, neuKnopf, originale, einstellungen, beschaeftigt, laeuft: () => !!S.lauf, verlassen: () => { S.wieder = null; S.codeWeg = false; if (S.nullen === 'frage') S.nullen = ''; S.neuerCode = ''; S.weg = false; zu(); }, rechne, uebertragen, rezeptAus };
