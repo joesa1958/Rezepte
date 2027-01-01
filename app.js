@@ -9,7 +9,7 @@ const ECHT_PATH = '/rezepte.json';
 const DATA_PATH = TEST ? '/rezepte-test.json' : ECHT_PATH;
 const PHOTO_DIR = TEST ? '/rezepte-test' : '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 74;
+const APP_VERSION = 75;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -1553,7 +1553,7 @@ const NEW_SRC = [['selbst', 'Selbst eintippen'], ['cookidoo', 'Cookidoo'], ['pdf
 function vNew(catId) {
   const opts = view.cats.map(c => `<option value="${esc(c.id)}" ${c.id === catId ? 'selected' : ''}>${esc(c.name)}</option>`).join('') + `<option value="" ${cat(catId) ? '' : 'selected'}>Ohne Kategorie</option>`;
   if (newSrc === 'foto' && !KI.an()) newSrc = 'selbst';
-  const quellen = KI.an() ? [...NEW_SRC, ['foto', 'Foto oder Handschrift']] : NEW_SRC;
+  const ki = KI.an(), quellen = ki ? [...NEW_SRC, ['foto', 'Foto oder Handschrift']] : NEW_SRC;
   const back = cat(catId) ? '#/kategorie/' + encodeURIComponent(catId) : '#/';
   return `<div class="screen">
     <header class="top">${topBar(back, cat(catId) ? cat(catId).name : 'Rezepte', '')}<h1>Neues Rezept</h1></header>
@@ -1563,7 +1563,7 @@ function vNew(catId) {
         <div class="field"><label for="n-name">Name</label><input id="n-name" placeholder="z. B. Apfelkuchen" autocomplete="off" value="${esc(KI.name())}"></div>
         <div class="field"><label for="n-cat">Kategorie</label><select id="n-cat">${opts}</select></div>
       </div>
-      <section class="group newsrc" data-src="${newSrc}"><div class="grouphead"><span class="grouptitle">Woher kommt das Rezept?</span></div>
+      <section class="group newsrc${ki ? ' mitki' : ''}" data-src="${newSrc}"><div class="grouphead"><span class="grouptitle">Woher kommt das Rezept?</span></div>
         <div class="card">
           <div class="field"><div class="srcpick">${quellen.map(([k, t]) => `<button class="${k === newSrc ? 'on' : ''}${k === 'foto' ? ' breit' : ''}" data-act="newSrc" data-src="${k}">${t}</button>`).join('')}</div></div>
           <div class="field src-selbst"><span class="hint" style="padding:0">Nach „Anlegen“ trägst du Zutaten und Schritte selbst ein.</span></div>
@@ -1571,12 +1571,12 @@ function vNew(catId) {
             <span class="hint" style="padding:0">In Cookidoo beim Rezept auf Teilen › Kopieren, dann hier einfügen. Den Namen übernimmt die App, wenn das Feld oben leer ist.</span></div>
           <div class="field src-pdf"><label class="secondary filebtn">${I.doc} <span id="n-filename">PDF auswählen</span><input type="file" accept="application/pdf,.pdf" id="n-file" hidden></label>
             <label class="chk"><input type="checkbox" id="n-raw"> Nur ablegen, nicht auslesen (z. B. Kursunterlagen)</label></div>
-          <div class="field src-web"><textarea id="n-text" rows="6" placeholder="Auf der Webseite das Rezept markieren, kopieren und hier einfügen"></textarea></div>
-          <div class="field src-web"><label for="n-link">Link zur Seite (wenn vorhanden)</label><input id="n-link" type="url" placeholder="https://…" autocapitalize="off" autocomplete="off"></div>
+          ${(l => ki ? l.reverse() : l)([`<div class="field src-web">${ki ? '<label for="n-text">Ohne KI: kopierter Rezepttext</label>' : ''}<textarea id="n-text" rows="${ki ? 3 : 6}" placeholder="Auf der Webseite das Rezept markieren, kopieren und hier einfügen"></textarea></div>`,
+            `<div class="field src-web"><label for="n-link">${ki ? 'Internetadresse des Rezepts' : 'Link zur Seite (wenn vorhanden)'}</label><input id="n-link" type="url" placeholder="https://…" autocapitalize="off" autocomplete="off" value="${ki ? esc(KI.link()) : ''}"></div>`]).join('')}
           ${KI.neuHtml()}
         </div></section>
       ${KI.neuKnopf()}
-      <button class="primary bigbtn" data-act="newCreate">Anlegen</button>
+      <button class="primary bigbtn" data-act="newCreate">Anlegen</button>${ki ? '<button class="secondary ohneki" data-act="newCreate">Ohne KI anlegen</button>' : ''}
       <div class="runlinks"><button class="later" data-act="newNote">Stattdessen Notiz oder Liste anlegen</button></div>`}
     </main>
   </div>`;
@@ -1791,7 +1791,7 @@ async function newCreate() {
     location.hash = '#/rezept/' + encodeURIComponent(id); return;
   }
   if (newSrc === 'pdf') {
-    const f = ($('#n-file') || {}).files && $('#n-file').files[0];
+    const f = $('#n-file')?.files?.[0] || KI.pdfDatei();
     if (!f) { toast('Bitte zuerst ein PDF auswählen'); return; }
     if ($('#n-raw') && $('#n-raw').checked) { const nid = uid();
       commit({ t: 'setRecipe', id: nid, patch: { kind: 'notiz', name: name || clean1(f.name.replace(/\.pdf$/i, '')) || 'Dokument', cat: catId, ingredients: [], steps: [] } }, true);

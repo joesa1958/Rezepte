@@ -52,6 +52,15 @@ Nur Backofen, Zeit und Thermomix werden eigens angezeigt. Die bisherige automati
 
 Mit Playwright und Chromium prüft `python tests/schritte.py` beide Ansichten. Eine lokale Rezeptdatei als optionales Argument ermöglicht zusätzlich die Prüfung aller gespeicherten Schritte ohne Dropbox-Zugriff.
 
+## V75 · Webseiten und PDF mit KI auslesen (Testversion, noch nicht freigegeben)
+
+- „Neues Rezept“, „Webseite“: Internetadresse einfügen, „Mit KI auslesen“. Der KI-Dienst ruft die Seite ab, Rezeptdaten der Seite haben Vorrang. Quelle ist immer die Internetadresse. Das Rezeptbild steht in der Prüfansicht und lässt sich weglassen, die Herkunft kommt in die Notizen.
+- Gesperrte Seiten und Bezahlschranken werden gemeldet und nie umgangen. Dann bietet die App PDF, Text oder Foto an.
+- „PDF“: Jede Seite geht als Bild an die KI, damit auch Scans und Handschrift mitkommen, dazu die Textebene. Höchstens 12 Seiten je Auftrag und 30 MB, bei längeren Dateien wählt man die Seiten. Das Original-PDF liegt wie bisher in `recipe.pdf`.
+- Mehrere Rezepte im PDF: Der erste Auftrag liefert nur die Liste, danach wird jedes gewählte Rezept einzeln gelesen und geprüft.
+- „Ohne KI anlegen“ ist der bisherige kostenlose Weg. Ohne eingeschaltete KI sieht „Neues Rezept“ aus wie bisher.
+- Keine neuen Felder in `rezepte.json`, keine Änderung an vorhandenen Rezepten.
+
 ## V74 · Verbrauch zurücksetzen (1.1.2027)
 
 - Einstellungen, „Kosten“: „Zurücksetzen“ bei „Bisher verbraucht“, mit Nachfrage, wie in GutEssen V73. Danach 0,00 $ und neues „Erfasst seit“. Das Budget bis zur Kostengrenze beginnt von vorn, für beide iPhones.

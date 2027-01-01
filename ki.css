@@ -2,8 +2,19 @@
 .srcpick .breit { grid-column: 1 / -1; }
 .newsrc .src-foto, .kistart { display: none; }
 .newsrc[data-src="foto"] .src-foto { display: flex; }
-.newsrc[data-src="foto"] ~ .kistart { display: block; }
-.newsrc[data-src="foto"] ~ [data-act="newCreate"] { display: none; }
+.newsrc:is([data-src="foto"], [data-src="pdf"], [data-src="web"]) ~ .kistart { display: block; }
+.mitki:is([data-src="foto"], [data-src="pdf"], [data-src="web"]) ~ .primary[data-act="newCreate"], .ohneki { display: none; }
+.newsrc:is([data-src="pdf"], [data-src="web"]) ~ .ohneki { display: block; }
+.kistart [class^="src-"] { display: none; }
+.newsrc[data-src="foto"] ~ .kistart .src-foto, .newsrc[data-src="pdf"] ~ .kistart .src-pdf, .newsrc[data-src="web"] ~ .kistart .src-web { display: inline; }
+#ki-pdf:empty { display: none; }
+.seiten { display: flex; gap: 16px; } .seiten label { display: flex; align-items: center; gap: 8px; } .seiten input { width: 72px; }
+.pdfwahl { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 10px 14px; border: 0; border-top: 1px solid var(--line2); background: none; font: inherit; color: var(--ink); text-align: left; }
+.pdfwahl:first-child { border-top: 0; }
+.pdfwahl i { flex: none; width: 24px; height: 24px; border-radius: 12px; border: 2px solid #6B7570; }
+.pdfwahl[aria-checked=true] i { border: 7px solid var(--accent); }
+.pdfwahl.fertig { color: var(--muted); } .pdfwahl.fertig i { border: 0; } .pdfwahl.fertig i::before { content: "✓"; color: #1F5640; font-weight: 700; font-style: normal; font-size: 19px; line-height: 24px; }
+.webbild { padding: 14px; display: flex; flex-direction: column; gap: 10px; } .webbild img { width: 100%; max-height: 220px; object-fit: cover; border-radius: 10px; } .webbild img.aus { opacity: .3; } .webbild .hint { margin: 0; }
 .mitte { text-align: center; }
 .fotos { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .fotos > div { position: relative; aspect-ratio: 3/4; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); }

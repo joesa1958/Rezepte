@@ -1,14 +1,14 @@
-/* KI-Import für Fotos und Handschrift. Wird vor app.js geladen und nutzt dessen Hilfen erst beim Aufruf.
-   Ohne eingeschalteten KI-Import ändert sich an der App nichts. Fotos gehen nur nach „Mit KI auslesen“ hinaus. */
+/* KI-Import für Fotos, Handschrift, PDF-Dateien und Webseiten. Wird vor app.js geladen und nutzt dessen Hilfen erst beim Aufruf.
+   Ohne eingeschalteten KI-Import ändert sich an der App nichts. Fotos, PDF-Seiten und Adressen gehen nur nach „Mit KI auslesen“ hinaus. */
 'use strict';
 const KI = (() => {
   const DIENST = 'https://rezepte-ki.blue-poetry-1592.workers.dev';
   const GUTHABEN = 'https://platform.claude.com/spending/billing', CLOUDFLARE = 'https://dash.cloudflare.com/?to=/:account/workers/services/view/rezepte-ki/production/settings';
-  const MAX_FOTOS = 4, STILLE = 90000;
+  const MAX_FOTOS = 4, STILLE = 90000, MAX_SEITEN = 12, MAX_PDF = 30 * 1024 * 1024;
   const WERTE = [['kcal', 'Energie', 'kcal'], ['e', 'Eiweiß', 'g'], ['f', 'Fett', 'g'], ['kh', 'Kohlenhydrate', 'g'], ['z', 'davon Zucker', 'g'], ['b', 'Ballaststoffe', 'g'], ['s', 'Salz', 'g'], ['w', 'Wasser', 'g']];
   const HERKUNFT = { o: 'aus der Vorlage', b: 'berechnet', s: 'geschätzt', h: 'von Hand' };
   const ZEITEN = ['arbeit', 'garen', 'ruhe', 'gesamt'];
-  const S = { fotos: [], name: '', kat: '', lauf: null, fehler: null, p: null, orig: true, ort: null, weg: false, del: null, speichert: false, stand: null, standAt: 0, laedt: false, neuerCode: '', zeigCode: false, codeWeg: false, nullen: '', pruefId: null };
+  const S = { art: 'foto', link: '', pdf: null, pdfFehler: '', auswahl: null, wahl: 0, bild: null, fotos: [], name: '', kat: '', lauf: null, fehler: null, p: null, orig: true, ort: null, weg: false, del: null, speichert: false, stand: null, standAt: 0, laedt: false, neuerCode: '', zeigCode: false, codeWeg: false, nullen: '', pruefId: null };
 
   /* ---------- Einstellungen dieses Geräts ---------- */
   const an = () => lsGet('kiAn', false) === true;
@@ -27,14 +27,19 @@ const KI = (() => {
   addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && S.p && !S.speichert) sichern().catch(() => {}); });
   async function sichern() {
     clearTimeout(merkUhr);
-    await db('readwrite', s => s.put({ p: clone(S.p), fotos: S.fotos.map(f => f.daten) }, 'entwurf'));
+    await db('readwrite', s => s.put({ p: S.p && clone(S.p), fotos: S.fotos.map(f => f.daten), auswahl: S.auswahl, bild: S.bild && { typ: S.bild.typ, daten: S.bild.daten } }, 'entwurf'));
   }
-  const entwurfWeg = () => { clearTimeout(merkUhr); return db('readwrite', s => s.delete('entwurf')).catch(() => {}); };
+  // Das PDF ist groß und ändert sich nicht: eigener Eintrag, damit nicht jeder Tastendruck es neu schreibt
+  const pdfSichern = () => db('readwrite', s => s.put({ name: S.pdf.name, daten: S.pdf.daten, seiten: S.pdf.seiten, von: S.pdf.von, bis: S.pdf.bis }, 'pdf'));
+  const entwurfWeg = () => { clearTimeout(merkUhr); return db('readwrite', s => { s.delete('pdf'); return s.delete('entwurf'); }).catch(() => {}); };
+  /** Etwas Ausgelesenes wartet noch oder entsteht gerade */
+  const belegt = () => !!(S.p || S.lauf || S.auswahl);
+  const bildAus = b => { const roh = atob(b.daten), u = new Uint8Array(roh.length); for (let i = 0; i < roh.length; i++) u[i] = roh.charCodeAt(i); return { ...b, url: URL.createObjectURL(new Blob([u], { type: b.typ })) }; };
   const foto = daten => ({ daten, url: URL.createObjectURL(new Blob([daten], { type: 'image/jpeg' })) });
   async function laden() {
-    try { const e = await db('readonly', s => s.get('entwurf')); if (e && e.p && !S.p && !S.lauf) { S.p = e.p; S.fotos = (e.fotos || []).map(foto); } } catch (e) {}
+    try { const e = await db('readonly', s => s.get('entwurf')); if (e && (e.p || e.auswahl) && !belegt()) { const pdf = await db('readonly', s => s.get('pdf')); if (belegt()) return; S.p = e.p; S.fotos = (e.fotos || []).map(foto); S.auswahl = pdf && e.auswahl || null; S.pdf = pdf || null; S.bild = e.bild ? bildAus(e.bild) : null; if (S.p?.art) S.art = S.p.art; else if (S.auswahl) S.art = 'pdf'; } } catch (e) {}
   }
-  function leeren() { S.fotos.forEach(f => URL.revokeObjectURL(f.url)); Object.assign(S, { fotos: [], name: '', kat: '', p: null, fehler: null, ort: null, weg: false, del: null, orig: true, pruefId: null }); }
+  function leeren() { S.fotos.forEach(f => URL.revokeObjectURL(f.url)); if (S.bild) URL.revokeObjectURL(S.bild.url); pdfZu(); Object.assign(S, { art: 'foto', link: '', pdf: null, pdfFehler: '', auswahl: null, wahl: 0, bild: null, fotos: [], name: '', kat: '', p: null, fehler: null, ort: null, weg: false, del: null, orig: true, pruefId: null }); }
   async function allesWeg() { S.lauf?.stop.abort(); S.lauf = null; leeren(); S.stand = null; S.neuerCode = ''; lsDel('kiCode'); lsDel('kiAn'); await entwurfWeg(); }
 
   /* ---------- Fotos ---------- */
@@ -54,8 +59,52 @@ const KI = (() => {
   }
   const base64 = buf => { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return btoa(s); };
 
+  /* ---------- PDF-Datei ---------- */
+  let pdfOffen = null;
+  const pdfZu = () => { const o = pdfOffen; pdfOffen = null; o?.then(d => d.destroy()).catch(() => {}); };
+  const pdfDoc = () => pdfOffen ||= loadPdfJs().then(lib => lib.getDocument({ data: new Uint8Array(S.pdf.daten.slice(0)) }).promise);
+  async function pdfWaehlen(datei) {
+    pdfZu(); S.pdf = null; S.pdfFehler = '';
+    const nein = t => { pdfZu(); S.pdf = null; S.pdfFehler = t; pdfFeld(); };
+    if (datei.size > MAX_PDF) return nein('Diese PDF-Datei ist größer als 30 MB. Das ist für die KI zu viel.');
+    const meins = S.pdf = { name: datei.name, daten: null, seiten: 0, von: 1, bis: 1 };
+    pdfFeld();
+    try { meins.daten = await datei.arrayBuffer(); if (S.pdf !== meins) return; const n = (await pdfDoc()).numPages; if (S.pdf !== meins) return; Object.assign(meins, { seiten: n, bis: Math.min(n, MAX_SEITEN) }); pdfFeld(); }
+    catch (e) { if (S.pdf === meins) nein(e?.name === 'PasswordException' ? 'Diese PDF-Datei ist mit einem Passwort geschützt. Die App kann sie nicht öffnen.' : 'Diese PDF-Datei kann die App nicht lesen.'); }
+  }
+  const pdfInfo = () => { const d = S.pdf; return S.pdfFehler ? `<span class="hint" role="alert" style="padding:0;color:var(--danger)">${S.pdfFehler}</span>` : !d ? '' : !d.seiten ? '<span class="hint" style="padding:0">PDF wird geöffnet …</span>' : d.seiten <= MAX_SEITEN ? `<span class="hint" style="padding:0">${d.seiten === 1 ? '1 Seite' : d.seiten + ' Seiten'}</span>` : `<span class="hint" style="padding:0">${d.seiten} Seiten. Die KI liest höchstens ${MAX_SEITEN} auf einmal. Auf welchen Seiten steht das Rezept?</span><div class="seiten"><label>von <input data-kis="von" inputmode="numeric" maxlength="4" value="${d.von}"></label><label>bis <input data-kis="bis" inputmode="numeric" maxlength="4" value="${d.bis}"></label></div>`; };
+  const pdfFeld = () => { const e = $('#ki-pdf'); if (e) e.innerHTML = pdfInfo(); };
+  /** Seiten als Bilder, damit auch Scans und Handschrift mitkommen. Je mehr Seiten, desto kleiner, zusammen höchstens etwa 4 MB. */
+  async function pdfSeiten(von, bis, halt) {
+    const d = await pdfDoc(), n = bis - von + 1, grenze = Math.min(1.4e6, 4e6 / n), aus = []; let text = '';
+    for (let nr = von; nr <= bis; nr++) {
+      if (halt()) return null;
+      const s = await d.getPage(nr), g = s.getViewport({ scale: 1 }); let b = null;
+      for (const max of n > 4 ? [1600, 1300, 1000] : [2000, 1600, 1200]) {
+        const vp = s.getViewport({ scale: max / Math.max(g.width, g.height) }), c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+        await s.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+        b = await new Promise(f => c.toBlob(f, 'image/jpeg', .8)); c.width = c.height = 0; // Speicher auf dem iPhone gleich freigeben
+        if (b && b.size <= grenze) break;
+      }
+      if (!b || b.size > 1.45e6) throw new Error('Seite');
+      aus.push(await b.arrayBuffer());
+      const t = (await s.getTextContent().catch(() => ({ items: [] }))).items.map(i => (i.str || '') + (i.hasEOL ? '\n' : '')).join('').trim();
+      if (t) text += `Seite ${nr - von + 1}:\n${t}\n\n`;
+      s.cleanup();
+    }
+    return { bilder: aus, text: new TextEncoder().encode(text).length <= 19000 ? text.trim() : '' };
+  }
+
+  /* ---------- Webseite ---------- */
+  /** Eingefügtes in eine saubere Adresse verwandeln: auch geteilter Text, ohne Werbekennungen. '' = keine Adresse */
+  function adresse(t) {
+    t = String(t || '').trim(); const m = t.match(/https?:\/\/\S+/i), roh = m ? m[0].replace(/[).,;]+$/, '') : /^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(t) ? 'https://' + t : '';
+    try { const u = new URL(roh); for (const k of [...u.searchParams.keys()]) if (/^(utm_.*|fbclid|gclid|mc_cid|mc_eid|igshid)$/i.test(k)) u.searchParams.delete(k); u.hash = ''; return u.hostname.includes('.') ? u.href : ''; } catch (e) { return ''; }
+  }
+  const seitenname = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
+
   /* ---------- Auftrag ---------- */
-  const SCHRITTE = ['Fotos vorbereiten', 'Sicher senden', 'Lesen und auf Lücken prüfen'];
+  const SCHRITTE = { foto: ['Fotos vorbereiten', 'Sicher senden', 'Lesen und auf Lücken prüfen'], pdf: ['PDF-Seiten vorbereiten', 'Sicher senden', 'Lesen und auf Lücken prüfen'], link: ['Adresse vorbereiten', 'Webseite abrufen', 'Lesen und auf Lücken prüfen'] };
   function neuMerken() { const n = $('#n-name'), k = $('#n-cat'); if (n) S.name = n.value.trim(); if (k) S.kat = k.value; }
   /* Gespeichertes Rezept prüfen: hinaus gehen nur diese Angaben, keine Fotos und keine Notizen */
   const pruefDaten = r => {
@@ -68,15 +117,30 @@ const KI = (() => {
   const pruefbar = r => an() && (r.ingredients || []).some(t => t.trim()) && (r.steps || []).some(t => t.trim());
   async function pruefen(id) {
     if (S.lauf || S.speichert) return;
-    if (S.p) { toast('Bitte zuerst das offene Rezept fertig prüfen'); location.hash = '#/ki'; return; }
-    if (S.fotos.length) leeren(); // ein angefangener Foto-Import wird dafür verworfen
+    if (belegt()) { toast(S.p ? 'Bitte zuerst das offene Rezept fertig prüfen' : 'Bitte zuerst die Rezepte aus dem PDF fertig übernehmen'); location.hash = '#/ki'; return; }
+    leeren(); // ein angefangener Import wird dafür verworfen
     S.pruefId = id; starten();
   }
   async function starten() {
     if (S.lauf || S.p) return;
     const alt = S.pruefId ? view.recipes[S.pruefId] : null;
     if (S.pruefId && !alt) { S.pruefId = null; location.hash = '#/'; return; }
-    if (!alt) { neuMerken(); if (!S.fotos.length) { toast('Bitte zuerst ein Foto wählen'); return; } }
+    if (!alt) {
+      if (route().v === 'new') { neuMerken(); S.art = { pdf: 'pdf', web: 'link' }[newSrc] || 'foto'; }
+      if (S.art === 'foto' && !S.fotos.length) { toast('Bitte zuerst ein Foto wählen'); return; }
+      if (S.art === 'link') {
+        const e = $('#n-link'); if (e) S.link = adresse(e.value);
+        if (!S.link) { toast('Bitte zuerst die Internetadresse einfügen'); e?.focus(); return; }
+        if (istCookidoo(S.link)) { toast('Cookidoo-Rezepte bitte oben über „Cookidoo“ anlegen'); return; }
+      }
+      if (S.art === 'pdf') {
+        if (!S.pdf?.seiten) { toast(S.pdf ? 'Das PDF wird noch geöffnet' : 'Bitte zuerst ein PDF auswählen'); return; }
+        if ($('#n-raw')?.checked) { toast('Bitte „Nur ablegen“ abwählen oder unten „Ohne KI anlegen“ tippen'); return; }
+        const { von, bis, seiten } = S.pdf; if (!(von >= 1 && bis >= von && bis <= seiten)) { toast(`Bitte Seiten zwischen 1 und ${seiten} eintragen`); return; }
+        if (bis - von >= MAX_SEITEN) { toast(`Bitte höchstens ${MAX_SEITEN} Seiten auf einmal`); return; }
+      }
+    }
+    const nur = !alt && S.art === 'pdf' && S.auswahl ? S.auswahl[S.wahl] : null; // eines von mehreren Rezepten im PDF
     S.fehler = null;
     const ende = f => { S.fehler = f; };
     if (!code()) ende({ code: 'codefehlt' }); else if (navigator.onLine === false) ende({ code: 'offline' });
@@ -86,7 +150,16 @@ const KI = (() => {
     let antwort = null, uhr = null;
     const wach = () => { clearTimeout(uhr); uhr = setTimeout(() => lauf.stop.abort(), STILLE); };
     try {
-      const body = JSON.stringify({ id: crypto.randomUUID(), ...(alt ? { modus: 'gespeichert', rezept: pruefDaten(alt) } : { modus: 'import', bilder: S.fotos.map(f => base64(f.daten)) }) });
+      let seiten = null, was;
+      if (alt) was = { modus: 'gespeichert', rezept: pruefDaten(alt) };
+      else if (S.art === 'link') was = { modus: 'import', link: S.link };
+      else if (S.art === 'pdf') {
+        try { seiten = await pdfSeiten(S.pdf.von + (nur ? nur.von - 1 : 0), nur ? S.pdf.von + nur.bis - 1 : S.pdf.bis, () => lauf.abbruch); } catch (e) { antwort = { fehler: 'pdf_seite' }; throw e; }
+        if (!seiten) return;
+        was = { modus: 'import', art: 'pdf', bilder: seiten.bilder.map(base64), ...(seiten.text ? { text: seiten.text } : {}), ...(nur ? { nur: nur.name } : {}) };
+      } else was = { modus: 'import', bilder: S.fotos.map(f => base64(f.daten)) };
+      const body = JSON.stringify({ id: crypto.randomUUID(), ...was });
+      lauf.seiten = seiten?.bilder;
       const vorher = alt && stand(alt);
       if (alt) lauf.stand = vorher;
       await new Promise(r => setTimeout(r, 50)); // erst zeichnen, „Abbrechen“ soll hier noch greifen
@@ -105,11 +178,18 @@ const KI = (() => {
     if (alt && pr) {
       if (!view.recipes[alt.id] || stand(view.recipes[alt.id]) !== lauf.stand) S.fehler = { code: 'geaendert', kosten: true };
       else { S.p = ausGespeichert(view.recipes[alt.id], pr, lauf.stand); S.orig = false; S.weg = false; S.pruefId = null; await sichern().catch(() => {}); }
+    } else if (!alt && antwort?.ergebnis?.auswahl?.length) {
+      S.auswahl = antwort.ergebnis.auswahl; S.wahl = 0;
+      try { await pdfSichern(); await sichern(); } catch (e) { toast('Die Auswahl konnte nicht zwischengespeichert werden. Bitte die App offen lassen.'); }
     } else if (!alt && rez && (rez.zutaten?.length || rez.schritte?.length)) {
-      S.p = uebertragen(rez); S.orig = true; S.ort = null; S.weg = false; S.del = null;
+      if (lauf.seiten) { S.fotos.forEach(f => URL.revokeObjectURL(f.url)); S.fotos = lauf.seiten.map(foto); }
+      S.p = uebertragen(rez); S.p.art = S.art;
+      if (S.art === 'link') { S.p.quelle = adresse(antwort.ergebnis.adresse) || S.link; if (antwort.ergebnis.bild) try { S.bild = bildAus(antwort.ergebnis.bild); } catch (e) { S.bild = null; } }
+      if (S.art === 'pdf') { if (nur) { S.p.ausPdf = S.wahl; if (!S.p.name) S.p.name = nur.name; } await pdfSichern().catch(() => {}); }
+      S.orig = true; S.ort = null; S.weg = false; S.del = null;
       try { await sichern(); } catch (e) { toast('Bitte gleich prüfen: Der Entwurf konnte nicht zwischengespeichert werden'); }
     } else S.fehler = rez ? { code: 'kein_rezept', kosten: true } : { code: antwort?.fehler || 'abbruch', kosten: !antwort || antwort.kostenMoeglich === true };
-    if (inKi()) { render(); window.scrollTo(0, 0); } else { if (!typing()) render(); toast(S.p ? (alt ? 'Prüfung fertig' : 'Rezept gelesen. Bitte noch prüfen.') : alt ? 'Die Prüfung hat nicht geklappt' : 'Das Auslesen hat nicht geklappt'); }
+    if (inKi()) { render(); window.scrollTo(0, 0); } else { if (!typing()) render(); toast(S.auswahl && !S.p && !S.fehler ? 'Im PDF stehen mehrere Rezepte. Bitte eines wählen.' : S.p ? (alt ? 'Prüfung fertig' : 'Rezept gelesen. Bitte noch prüfen.') : alt ? 'Die Prüfung hat nicht geklappt' : 'Das Auslesen hat nicht geklappt'); }
   }
   function abbrechen() {
     const l = S.lauf; if (!l) return;
@@ -117,7 +197,7 @@ const KI = (() => {
     toast(l.schritt ? 'Abgebrochen. Der Auftrag kann trotzdem etwas gekostet haben.' : 'Abgebrochen. Es wurde nichts gesendet.');
   }
   const zeige = () => { if (inKi()) { render(); window.scrollTo(0, 0); } else location.hash = '#/ki'; };
-  const zurueck = () => { S.fehler = null; if (S.pruefId) { const id = S.pruefId; S.pruefId = null; location.hash = '#/rezept/' + encodeURIComponent(id); return; } newSrc = 'foto'; location.hash = '#/neu' + (S.kat ? '/' + encodeURIComponent(S.kat) : ''); };
+  const zurueck = () => { S.fehler = null; if (S.pruefId) { const id = S.pruefId; S.pruefId = null; location.hash = '#/rezept/' + encodeURIComponent(id); return; } if (S.auswahl) { zeige(); return; } newSrc = { pdf: 'pdf', link: 'web' }[S.art] || 'foto'; location.hash = '#/neu' + (S.kat ? '/' + encodeURIComponent(S.kat) : ''); };
 
   /* ---------- Ergebnis in die Prüfansicht übertragen ---------- */
   const EINHEIT = [[/^pers|^leute|^esser/i, 'Personen'], [/^portion/i, 'Portionen'], [/^st(ü|ue)ck|^stk/i, 'Stück'], [/^brötchen/i, 'Brötchen'], [/^brote?$/i, 'Brote'], [/^kuchen$/i, 'Kuchen'], [/^bleche?$/i, 'Bleche'], [/^gl(a|ä)s(er)?$/i, 'Gläser'], [/^flaschen?$/i, 'Flaschen']];
@@ -431,21 +511,37 @@ const KI = (() => {
     if (navigator.onLine === false) { toast('Kein Internet. Der Entwurf bleibt gespeichert, bitte später übernehmen.'); return; }
     S.speichert = true; render();
     try {
-      for (let i = p.hoch.length; i < S.fotos.length; i++) { // erst die Originale, dann das Rezept
+      if (p.art !== 'pdf') for (let i = p.hoch.length; i < S.fotos.length; i++) { // erst die Originale, dann das Rezept
         const m = await dbxPutFile(`${PHOTO_DIR}/${p.id}/original-${i + 1}.jpg`, new Blob([S.fotos[i].daten], { type: 'image/jpeg' }));
         p.hoch.push(m.path_display || m.path_lower); await sichern().catch(() => {});
       }
-    } catch (e) { S.speichert = false; render(); toast('Die Originalfotos konnten nicht gespeichert werden. Der Entwurf bleibt erhalten.'); return; }
-    commit({ t: 'setRecipe', id: p.id, patch: { ...rezeptAus(p), ...(p.hoch.length ? { originals: p.hoch } : {}) } }, true);
-    S.speichert = false; await entwurfWeg(); leeren(); newSrc = 'selbst';
+      if (p.art === 'pdf' && !p.pdf) { const m = await dbxPutFile(`${PHOTO_DIR}/${p.id}/${safeName(clean1(S.pdf.name) || p.name)}.pdf`, new Blob([S.pdf.daten], { type: 'application/pdf' })); p.pdf = m.path_display || m.path_lower; await sichern().catch(() => {}); }
+      if (S.bild && !p.ohneBild && !p.photo) { const b = await shrinkImage(await (await fetch(S.bild.url)).blob()).catch(() => null); if (b) { const m = await dbxPutFile(`${PHOTO_DIR}/${p.id}/foto-web.jpg`, b); p.photo = m.path_display || m.path_lower; await sichern().catch(() => {}); } }
+    } catch (e) { S.speichert = false; render(); toast(p.art === 'pdf' ? 'Das Original-PDF konnte nicht gespeichert werden. Der Entwurf bleibt erhalten.' : p.art === 'link' ? 'Das Bild konnte nicht gespeichert werden. Der Entwurf bleibt erhalten.' : 'Die Originalfotos konnten nicht gespeichert werden. Der Entwurf bleibt erhalten.'); return; }
+    const r = rezeptAus(p), photo = p.ohneBild ? '' : p.photo; if (photo) r.notes = [r.notes, 'Foto: ' + seitenname(p.quelle)].filter(Boolean).join('\n');
+    commit({ t: 'setRecipe', id: p.id, patch: { ...r, ...(p.hoch.length ? { originals: p.hoch } : {}), ...(p.pdf ? { pdf: p.pdf } : {}), ...(photo ? { photo } : {}) } }, true);
+    S.speichert = false;
+    if (await weiterImPdf(p, true)) { toast('Rezept gespeichert'); return; }
+    await entwurfWeg(); leeren(); newSrc = 'selbst';
     location.replace('#/rezept/' + encodeURIComponent(p.id)); toast('Rezept gespeichert');
   }
+  /** Mehrere Rezepte im PDF: zurück zur Liste, solange noch eines offen ist */
+  async function weiterImPdf(p, fertig) {
+    if (!S.auswahl || p.ausPdf === undefined) return false;
+    if (fertig) S.auswahl[p.ausPdf].id = p.id;
+    const offen = S.auswahl.findIndex(x => !x.id); if (offen < 0) return false;
+    S.fotos.forEach(f => URL.revokeObjectURL(f.url)); Object.assign(S, { p: null, fotos: [], name: '', ort: null, weg: false, del: null, orig: true, wahl: offen });
+    await sichern().catch(() => {}); render(); window.scrollTo(0, 0); return true;
+  }
+  async function auswahlEnde() { await entwurfWeg(); leeren(); newSrc = 'selbst'; location.replace('#/'); }
   async function verwerfen() {
     if (!S.p || S.speichert) return;
     if (!S.weg && !(S.p.gesp && !protokoll(S.p).length)) { S.weg = true; render(); return; }
-    const p = S.p; await entwurfWeg(); leeren(); newSrc = 'selbst'; location.replace(p.gesp && view.recipes[p.id] ? '#/rezept/' + encodeURIComponent(p.id) : '#/');
+    const p = S.p, hoch = !p.gesp && (p.hoch.length || p.pdf || p.photo) && !view.recipes[p.id];
+    if (hoch) dbxApi('files/delete_v2', { path: `${PHOTO_DIR}/${p.id}` }).catch(() => {});
+    if (await weiterImPdf(p, false)) { toast('Verworfen. Es wurde nichts gespeichert.'); return; }
+    await entwurfWeg(); leeren(); newSrc = 'selbst'; location.replace(p.gesp && view.recipes[p.id] ? '#/rezept/' + encodeURIComponent(p.id) : '#/');
     if (p.gesp) { toast('Es wurde nichts geändert'); return; }
-    if (p.hoch.length && !view.recipes[p.id]) dbxApi('files/delete_v2', { path: `${PHOTO_DIR}/${p.id}` }).catch(() => {});
     toast('Verworfen. Es wurde nichts gespeichert.');
   }
 
@@ -489,7 +585,10 @@ const KI = (() => {
       if (S.wieder !== d.id) { S.wieder = d.id; render(); return; }
       S.wieder = null; commit({ t: 'setRecipe', id: d.id, patch: clone(r.ki.vorher) }, true); render(); toast('Der Stand vor der Prüfung ist wieder da');
     },
-    starten, abbrechen, zurueck, uebernehmen, verwerfen, zu,
+    starten, abbrechen, zurueck, auswahlEnde,
+    pdfwahl: d => { S.wahl = +d.i; render(); },
+    anders: d => { const k = S.kat; S.fehler = null; if (d.zu !== 'web') { const n = S.name; leeren(); S.name = n; S.kat = k; } newSrc = d.zu; location.hash = '#/neu' + (k ? '/' + encodeURIComponent(k) : ''); if (d.zu === 'web') setTimeout(() => $('#n-text')?.focus(), 80); },
+    bildweg: () => { S.p.ohneBild = !S.p.ohneBild; render(); merken(); }, uebernehmen, verwerfen, zu,
     selbst: () => { leeren(); newSrc = 'selbst'; location.hash = '#/neu'; },
     einst: () => { S.fehler = null; location.hash = '#/einstellungen'; },
     fotoweg: d => { neuMerken(); const [f] = S.fotos.splice(+d.i, 1); URL.revokeObjectURL(f.url); render(); },
@@ -520,7 +619,7 @@ const KI = (() => {
   document.addEventListener('click', e => { const b = e.target.closest('[data-ki]'); if (b && A[b.dataset.ki]) A[b.dataset.ki](b.dataset); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') zu(); });
   document.addEventListener('input', e => {
-    const t = e.target, p = S.p; if (!p || !inKi()) return;
+    const t = e.target, p = S.p; if (t.dataset.kis && S.pdf) { S.pdf[t.dataset.kis] = /^\d+$/.test(t.value.trim()) ? +t.value : 0; return; } if (!p || !inKi()) return;
     if (t.dataset.kif) { p[t.dataset.kif] = t.value; if (t.dataset.kif === 'menge') p.menge = t.value.trim(); }
     else if (t.dataset.kiz) {
       const x = p[t.dataset.kiz][+t.dataset.i]; x.t = t.value;
@@ -539,6 +638,7 @@ const KI = (() => {
   document.addEventListener('change', e => {
     const t = e.target, p = S.p;
     if (t.id === 'n-foto') { if (t.files?.length) { neuMerken(); fotosDazu(t.files); } return; }
+    if (t.id === 'n-file') { if (an() && t.files?.[0] && !belegt()) pdfWaehlen(t.files[0]); return; }
     if (!p || !inKi()) return;
     const zahl = v => { const x = parseFloat(v.replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')); return x >= 0 && x < 100000 ? x : null; };
     if (t.dataset.kin) { const [b, k] = t.dataset.kin.split('.'), v = zahl(t.value), h = p.hand[b]; delete h[k]; const war = rechne(p).je[b][k]?.wert ?? null; if (v !== war) h[k] = v; t.value = v === null ? '' : komma(v); naehrNeu(); }
@@ -552,10 +652,21 @@ const KI = (() => {
   const gruppe = (t, inhalt) => `<section class="group"><div class="grouphead"><span class="grouptitle">${t}</span></div>${inhalt}</section>`;
   const KOSTET = 'Der Auftrag kann trotzdem etwas gekostet haben.', FREI = 'Es wurde nichts berechnet.', OHNE = 'Alle Importe ohne KI funktionieren wie gewohnt.';
   const NOCHMAL = ['starten', 'Noch einmal versuchen'], ZURUECK = ['zurueck', 'Zurück'], EINST = t => ['einst', t];
+  const ANDERS = 'Du kannst das Rezept anders holen: auf der Seite „Drucken“ und als PDF sichern, den Text kopieren oder ein Foto machen.', WEGE = [['pdf', 'PDF-Datei nehmen'], ['web', 'Text einfügen'], ['foto', 'Foto nehmen']];
   const FEHLER = {
     offline: ['Kein Internet', 'Es wurde nichts gesendet und nichts berechnet.', 'Deine Fotos bleiben ausgewählt.', [NOCHMAL, ZURUECK]],
     abbruch: ['Verbindung unterbrochen', 'Es ist kein Ergebnis angekommen.', 'Ein neuer Versuch ist ein neuer Auftrag und kostet noch einmal.', [['starten', 'Neuer Versuch'], ZURUECK]],
     kein_rezept: ['Kein Rezept erkannt', 'Auf der Vorlage waren keine Zutaten oder Schritte zu lesen.', 'Oft hilft ein neues Foto bei Tageslicht, gerade von oben.', [['zurueck', 'Fotos ändern'], ['selbst', 'Selbst eintippen']]],
+    seite_gesperrt: ['Webseite gesperrt', 'Diese Seite lässt sich nicht automatisch abrufen oder verlangt eine Anmeldung. Das umgeht die App nicht.', ANDERS, WEGE],
+    bezahlschranke: ['Nur für zahlende Leser', 'Die Webseite gibt dieses Rezept nur gegen Bezahlung frei. Das umgeht die App nicht.', 'Hast du dort ein Abo? ' + ANDERS, WEGE],
+    seite_fehlt: ['Seite nicht gefunden', 'Unter dieser Adresse gibt es keine Seite (mehr).', 'Bitte die Adresse prüfen. ' + ANDERS, [['zurueck', 'Adresse ändern'], ...WEGE]],
+    seite_nicht_erreichbar: ['Webseite nicht erreichbar', 'Die Seite antwortet gerade nicht oder die Adresse stimmt nicht.', ANDERS, [['zurueck', 'Adresse ändern'], ...WEGE]],
+    seite_ohne_text: ['Kein Text gefunden', 'Auf dieser Seite konnte der Dienst keinen Text lesen. Manche Seiten laden ihren Inhalt erst im Browser.', ANDERS, WEGE],
+    keine_webseite: ['Das ist keine Webseite', 'Hinter der Adresse steckt eine Datei, zum Beispiel ein Bild oder ein PDF.', 'Ein PDF kannst du laden und als Datei auswählen.', WEGE],
+    link_gesperrt: ['Adresse nicht erlaubt', 'Diese Adresse ruft der Dienst aus Sicherheitsgründen nicht ab.', 'Bitte die Adresse prüfen.', [['zurueck', 'Adresse ändern'], ...WEGE]],
+    cookidoo: ['Cookidoo bitte als Link', 'Rezepte von Cookidoo werden nicht ausgelesen.', 'Lege es unter „Neues Rezept“ über „Cookidoo“ an.', [ZURUECK]],
+    weblimit: ['Genug Webseiten für heute', 'Zum Schutz vor Missbrauch ruft der Dienst höchstens 60 Webseiten am Tag ab.', 'Morgen geht es weiter. ' + ANDERS, WEGE],
+    pdf_seite: ['PDF nicht lesbar', 'Mindestens eine Seite konnte die App nicht darstellen. Es wurde nichts gesendet.', 'Du kannst die Seiten auch fotografieren.', [['zurueck', 'PDF ändern'], ['foto', 'Foto aufnehmen']]],
     kostengrenze: ['Kostengrenze erreicht', 'Das Restbudget bis zu deiner Kostengrenze reicht für diesen Auftrag nicht mehr. Es wurde nichts an die KI gesendet.', 'In den Einstellungen siehst du den Verbrauch und kannst die Grenze ändern. ' + OHNE, [EINST('Verbrauch ansehen'), ZURUECK]],
     guthaben: ['Guthaben aufgebraucht', 'Anthropic nimmt keine Aufträge mehr an.', 'Aufladen geht nur von Hand auf der Seite von Anthropic. ' + OHNE, [ZURUECK, [GUTHABEN, 'Guthaben bei Anthropic ansehen']]],
     zugangscode: ['Zugangscode stimmt nicht', 'Es wurde nichts an Anthropic gesendet.', 'Bitte den Code in den Einstellungen prüfen. Nach 10 falschen Versuchen macht der Dienst 15 Minuten Pause.', [EINST('Zugangscode prüfen'), ZURUECK]],
@@ -571,16 +682,30 @@ const KI = (() => {
     bild: ['Foto nicht lesbar', 'Mindestens ein Foto konnte nicht verarbeitet werden. Es wurde nichts an die KI gesendet.', 'Bitte das Foto neu aufnehmen.', [['zurueck', 'Fotos ändern']]],
     stoerung: ['Das hat nicht geklappt', 'Beim KI-Dienst ist etwas schiefgegangen.', 'Bitte später noch einmal versuchen. ' + OHNE, [NOCHMAL, ZURUECK]]
   };
-  const GLEICH = { offline_unterwegs: 'abbruch', ki_verbindung: 'abbruch', abgebrochen: 'abbruch', zu_langsam: 'abbruch', kein_ergebnis: 'stoerung', nicht_eingerichtet: 'einrichtung', einstellung_fehlt: 'einrichtung', herkunft: 'einrichtung', ki_schluessel: 'einrichtung', text_zu_lang: 'rezept_zu_lang', bildformat: 'bild', zu_gross: 'bild', zu_viele_bilder: 'bild' };
+  // Wo die Meldung für Fotos nicht passt: [Satz 1, Satz 2, Knöpfe]
+  const ANDERE = {
+    link: { offline: [, 'Deine Adresse bleibt eingetragen.'], kein_rezept: ['Auf dieser Seite waren keine Zutaten oder Schritte zu finden.', ANDERS, WEGE], ki_ablehnung: [, 'Das passiert selten. ' + ANDERS, WEGE], rezept_zu_lang: ['Das Rezept ist zu lang für einen Auftrag.', ANDERS, WEGE] },
+    pdf: { offline: [, 'Dein PDF bleibt ausgewählt.'], kein_rezept: ['In diesem PDF waren keine Zutaten oder Schritte zu lesen.', 'Bitte prüfen, ob es die richtigen Seiten sind.', [['zurueck', 'PDF ändern'], ['selbst', 'Selbst eintippen']]], rezept_zu_lang: [, 'Bitte weniger Seiten auf einmal auslesen.', [['zurueck', 'Seiten ändern']]], bild: ['Mindestens eine Seite konnte nicht verarbeitet werden. Es wurde nichts an die KI gesendet.', 'Du kannst die Seiten auch fotografieren.', [['zurueck', 'PDF ändern'], ['foto', 'Foto aufnehmen']]] }
+  };
+  const GLEICH = { link_ungueltig: 'seite_nicht_erreichbar', seite_zu_gross: 'seite_ohne_text', zu_viele_weiterleitungen: 'seite_nicht_erreichbar', offline_unterwegs: 'abbruch', ki_verbindung: 'abbruch', abgebrochen: 'abbruch', zu_langsam: 'abbruch', kein_ergebnis: 'stoerung', nicht_eingerichtet: 'einrichtung', einstellung_fehlt: 'einrichtung', herkunft: 'einrichtung', ki_schluessel: 'einrichtung', text_zu_lang: 'rezept_zu_lang', bildformat: 'bild', zu_gross: 'bild', zu_viele_bilder: 'bild' };
   function vFehler() {
-    const c = GLEICH[S.fehler.code] || S.fehler.code, f = FEHLER[c] || FEHLER.stoerung, geld = c === 'offline' ? '' : S.fehler.kosten ? KOSTET : ['kein_rezept'].includes(c) ? '' : FREI;
+    const c = GLEICH[S.fehler.code] || S.fehler.code, f = [...(FEHLER[c] || FEHLER.stoerung)], eig = S.pruefId ? null : ANDERE[S.art]?.[c]; eig?.forEach((x, i) => { f[i + 1] = x; });
+    const  geld = c === 'offline' ? '' : S.fehler.kosten ? KOSTET : ['kein_rezept'].includes(c) ? '' : FREI;
     const pr = S.pruefId, dazu = !pr ? f[2] : c === 'offline' ? 'Dein Rezept bleibt, wie es ist.' : c === 'ki_ablehnung' ? 'Das passiert selten. Dein Rezept bleibt, wie es ist.' : c === 'rezept_zu_lang' ? 'Dieses Rezept ist für eine Prüfung zu lang.' : f[2];
     const kn = pr ? f[3].filter(([a, t]) => a !== 'selbst' && t !== 'Fotos ändern') : f[3], knoepfe = kn.length ? kn : [ZURUECK];
     return `<div class="screen ki"><header class="top">${pr ? topBar('#/rezept/' + encodeURIComponent(pr), 'Rezept') : topBar('#/neu', 'Neues Rezept')}<h1>${f[0]}</h1></header><main class="content"><div class="card"><div class="para" style="color:var(--ink);font-size:17px">${f[1]} ${geld}</div><div class="para" style="padding-top:0">${dazu}</div></div>
-      ${knoepfe.map(([a, t], i) => a.startsWith('http') ? `<a class="secondary kilink" href="${a}" target="_blank" rel="noopener">${t}</a>` : `<button class="${i ? 'secondary' : 'primary'}" data-ki="${a}">${t}</button>`).join('')}</main></div>`;
+      ${knoepfe.map(([a, t], i) => a.startsWith('http') ? `<a class="secondary kilink" href="${a}" target="_blank" rel="noopener">${t}</a>` : `<button class="${i ? 'secondary' : 'primary'}" ${['pdf', 'web', 'foto'].includes(a) ? `data-ki="anders" data-zu="${a}"` : `data-ki="${a}"`}>${t}</button>`).join('')}</main></div>`;
+  }
+  /* PDF mit mehreren Rezepten: eines nach dem anderen, jedes wird einzeln gelesen und geprüft */
+  function vAuswahl() {
+    const l = S.auswahl, w = l[S.wahl], da = l.some(x => x.id);
+    return `<div class="screen ki"><header class="top">${topBar('#/', 'Rezepte')}<h1>${da ? 'Noch ein Rezept?' : 'Welches Rezept?'}</h1></header><main class="content"><p class="hint" style="margin:0">In „${esc(clean1(S.pdf.name))}“ ${l.length === 1 ? 'steht dieses Rezept' : `stehen ${l.length} Rezepte`}. ${l.length === 1 ? '' : 'Du kannst sie nacheinander übernehmen.'}</p>
+      <div class="card" role="radiogroup" aria-label="Rezept wählen">${l.map((x, i) => x.id ? `<div class="pdfwahl fertig"><i></i><span class="listtext"><span class="listname">${esc(x.name)}</span><span class="liststat">gespeichert</span></span></div>` : `<button class="pdfwahl" role="radio" aria-checked="${i === S.wahl}" data-ki="pdfwahl" data-i="${i}"><i></i><span class="listtext"><span class="listname">${esc(x.name)}</span><span class="liststat">Seite ${S.pdf.von + x.von - 1}${x.bis > x.von ? '–' + (S.pdf.von + x.bis - 1) : ''}</span></span></button>`).join('')}</div>
+      <button class="primary bigbtn" data-ki="starten">Mit KI auslesen</button><p class="hint mitte" style="margin:4px 0 0">Die Seiten von „${esc(w.name)}“ gehen dafür an Anthropic. Gespeichert wird erst nach deiner Prüfung.</p>
+      <button class="secondary" data-ki="auswahlEnde">${da ? 'Fertig' : 'Abbrechen'}</button></main></div>`;
   }
   const vLauf = () => `<div class="screen ki"><main class="lauf"><h1>${S.lauf.schritt > 1 ? S.lauf.pruef ? 'KI prüft das Rezept' : 'KI liest das Rezept' : 'Wird vorbereitet'}</h1>
-      <ol class="card">${(S.lauf.pruef ? ['Rezept vorbereiten', 'Sicher senden', 'Lücken und Widersprüche suchen'] : SCHRITTE).map((x, i) => `<li class="${i < S.lauf.schritt ? 'fertig' : i === S.lauf.schritt ? 'jetzt' : ''}"><i></i><span>${x}</span></li>`).join('')}</ol>
+      <ol class="card">${(S.lauf.pruef ? ['Rezept vorbereiten', 'Sicher senden', 'Lücken und Widersprüche suchen'] : SCHRITTE[S.art]).map((x, i) => `<li class="${i < S.lauf.schritt ? 'fertig' : i === S.lauf.schritt ? 'jetzt' : ''}"><i></i><span>${x}</span></li>`).join('')}</ol>
       <p class="sub mitte" style="margin:0">Das dauert meist 20 bis 40 Sekunden.<br>Bitte die App so lange offen lassen.</p><button class="secondary" data-ki="abbrechen">Abbrechen</button></main></div>`;
   const VART = { zubereitung: 'Aus der Zubereitung', berechnet: 'Berechnet', schaetzung: 'KI-Schätzung' };
   function vorHtml(p) {
@@ -629,8 +754,8 @@ const KI = (() => {
         ${u ? `<div class="wahl">${z.wahl.map((w, j) => `<button data-ki="waehle" ${d('zeiten', a)} data-w="${j}">${esc(w.text)}</button>`).join('') || (z.min ? `<button class="ok" data-ki="stimmt" ${d('zeiten', a)}>Stimmt so</button>` : '')}<button class="zeig" data-ki="weglassen" ${d('zeiten', a)}>Weglassen</button></div>` : ''}</div>`; };
     const unter = (art, w) => `<div><button class="textbtn" data-ki="plus" data-art="${art}">+ ${w}</button>${S.del?.art === art ? '<button class="textbtn" data-ki="zurueckholen">Gelöschte Zeile zurückholen</button>' : ''}</div>`;
     return `<div class="screen ki kipruef"><header class="top"><div class="pruefkopf"><a class="iconbtn backbtn" href="#/" aria-label="Später weiter prüfen">${I.back}</a><h1>Bitte prüfen</h1><span class="sub">Noch nicht gespeichert</span></div>
-      ${S.orig ? `<div class="vorlage" id="vorlage" tabindex="0" aria-label="Originalvorlage">${S.fotos.map((f, i) => `<div class="seite"><img src="${f.url}" alt="Originalseite ${i + 1}">${S.ort && S.ort.seite === i + 1 ? `<span class="marke" style="top:${S.ort.oben}%"></span>` : ''}</div>`).join('')}</div>` : ''}
-      <div class="streifen"><button class="textbtn" data-ki="orig">Original ${S.orig ? 'ausblenden' : 'einblenden'}</button><button class="textbtn" data-ki="gross">Groß ansehen</button></div></header>
+      ${S.orig && S.fotos.length ? `<div class="vorlage" id="vorlage" tabindex="0" aria-label="Originalvorlage">${S.fotos.map((f, i) => `<div class="seite"><img src="${f.url}" alt="Originalseite ${i + 1}">${S.ort && S.ort.seite === i + 1 ? `<span class="marke" style="top:${S.ort.oben}%"></span>` : ''}</div>`).join('')}</div>` : ''}
+      ${p.art === 'link' ? `<div class="streifen"><a class="textbtn kilink" href="${esc(p.quelle && /^https?:/i.test(p.quelle) ? p.quelle : S.link || '#')}" target="_blank" rel="noopener">Originalseite öffnen</a></div>` : `<div class="streifen"><button class="textbtn" data-ki="orig">Original ${S.orig ? 'ausblenden' : 'einblenden'}</button><button class="textbtn" data-ki="gross">Groß ansehen</button></div>`}</header>
       <main class="content">
       ${p.sprache ? `<p class="hint" id="p-sprache" style="margin:0">Übersetzt aus: ${esc(p.sprache)}. Bitte mit dem Original vergleichen. Umrechnungen in Klammern sind ungefähr.</p>` : ''}
       <div id="p-vor">${vorHtml(p)}</div>
@@ -641,15 +766,16 @@ const KI = (() => {
         <div class="field"><label for="p-menge">Menge (für wie viele?)</label><div class="mengerow"><input class="leer" id="p-menge" data-kif="menge" inputmode="numeric" maxlength="2" value="${esc(p.menge)}" placeholder="nicht angegeben"><select data-kif="einheit" aria-label="Einheit der Menge">${MENGE.map(u => `<option${u === p.einheit ? ' selected' : ''}>${u}</option>`).join('')}</select></div>${p.mengeVorlage ? `<span class="hint" style="padding:0">In der Vorlage: ${esc(p.mengeVorlage)}</span>` : ''}</div>
         <div class="field"><label for="p-quelle">Quelle (Link oder Buch)</label><input class="leer" id="p-quelle" data-kif="quelle" value="${esc(p.quelle)}" placeholder="nicht angegeben"></div>
         <div class="field"><label for="p-notizen">Notizen (Tipps und Hinweise)</label><textarea class="leer" id="p-notizen" data-kif="notizen" rows="2" placeholder="keine in der Vorlage">${esc(p.notizen)}</textarea></div></div>`)}
+      ${S.bild ? gruppe('Bild der Webseite', `<div class="card webbild"><img src="${S.bild.url}" alt="Rezeptbild der Webseite"${p.ohneBild ? ' class="aus"' : ''}><button class="secondary" data-ki="bildweg">${p.ohneBild ? 'Doch übernehmen' : 'Bild weglassen'}</button><p class="hint">${p.ohneBild ? 'Das Rezept wird ohne Bild gespeichert.' : 'Nur für euren privaten Gebrauch. Die Herkunft steht danach in den Notizen.'}</p></div>`) : ''}
       ${gruppe('Zeiten', `<div class="card">${zeit('arbeit', 'Arbeitszeit')}${zeit('garen', 'Koch- oder Backzeit')}${zeit('ruhe', 'Ruhezeit')}${zeit('gesamt', 'Gesamt')}</div><p class="hint" style="margin:0">Die App zählt hier nichts zusammen, weil Zeiten auch gleichzeitig laufen können.</p>`)}
       ${gruppe('Nährwerte', naehrPruef(p))}</main>
-      <div class="bottom">${S.weg ? '<span class="hint" style="color:var(--danger)">Ergebnis und Fotos werden gelöscht. Zum Bestätigen noch einmal „Verwerfen“ tippen.</span>' : vorOffen(p) && !n ? '<span class="hint mitte">Offene Vorschläge werden nicht gespeichert.</span>' : ''}<div class="zufuss"><button class="secondary danger" data-ki="verwerfen"${S.speichert ? ' disabled' : ''}>Verwerfen</button><button class="primary" data-ki="uebernehmen"${S.speichert ? ' disabled' : ''}>${S.speichert ? 'Wird gespeichert …' : n ? `${n} Stelle${n > 1 ? 'n' : ''} klären` : 'Übernehmen'}</button></div></div></div>`;
+      <div class="bottom">${S.weg ? `<span class="hint" style="color:var(--danger)">${p.art === 'foto' || !p.art ? 'Ergebnis und Fotos werden' : 'Das Ergebnis wird'} gelöscht. Zum Bestätigen noch einmal „Verwerfen“ tippen.</span>` : vorOffen(p) && !n ? '<span class="hint mitte">Offene Vorschläge werden nicht gespeichert.</span>' : ''}<div class="zufuss"><button class="secondary danger" data-ki="verwerfen"${S.speichert ? ' disabled' : ''}>Verwerfen</button><button class="primary" data-ki="uebernehmen"${S.speichert ? ' disabled' : ''}>${S.speichert ? 'Wird gespeichert …' : n ? `${n} Stelle${n > 1 ? 'n' : ''} klären` : 'Übernehmen'}</button></div></div></div>`;
   }
-  const ansicht = () => S.lauf ? vLauf() : S.p ? vPruef() : S.fehler ? vFehler() : `<div class="screen ki"><header class="top">${topBar('#/', 'Rezepte')}<h1>Nichts zu prüfen</h1></header><main class="content"><a class="primary" href="#/neu">Neues Rezept</a></main></div>`;
-  const karte = () => S.p || S.lauf ? `<a class="card kikarte" href="#/ki">${I.camera}<span class="listtext"><span class="listname">${S.lauf ? S.lauf.pruef ? 'KI prüft gerade ein Rezept' : 'KI liest gerade ein Rezept' : esc(S.p.name || 'Ausgelesenes Rezept')}</span><span class="liststat">${S.lauf ? 'Bitte die App offen lassen' : S.p.gesp ? 'Vorschläge der KI ansehen, noch nichts geändert' : 'noch nicht geprüft und nicht gespeichert'}</span></span><span class="chev">${I.chev}</span></a>` : '';
-  const neuHtml = () => !an() ? '' : `<div class="field src-foto">${S.p || S.lauf ? '<span class="hint" style="padding:0">Bitte zuerst das ausgelesene Rezept prüfen.</span>' : `${S.fotos.length ? `<div class="fotos">${S.fotos.map((f, i) => `<div><img src="${f.url}" alt="Foto ${i + 1}"><button data-ki="fotoweg" data-i="${i}" aria-label="Foto ${i + 1} entfernen"><span>×</span></button></div>`).join('')}</div>` : ''}
+  const ansicht = () => S.lauf ? vLauf() : S.p ? vPruef() : S.fehler ? vFehler() : S.auswahl ? vAuswahl() : `<div class="screen ki"><header class="top">${topBar('#/', 'Rezepte')}<h1>Nichts zu prüfen</h1></header><main class="content"><a class="primary" href="#/neu">Neues Rezept</a></main></div>`;
+  const karte = () => S.auswahl && !S.p && !S.lauf ? `<a class="card kikarte" href="#/ki">${I.doc}<span class="listtext"><span class="listname">${esc(clean1(S.pdf.name))}</span><span class="liststat">${(n => n === 1 ? 'Noch 1 Rezept' : `Noch ${n} Rezepte`)(S.auswahl.filter(x => !x.id).length)} im PDF</span></span><span class="chev">${I.chev}</span></a>` : S.p || S.lauf ? `<a class="card kikarte" href="#/ki">${I.camera}<span class="listtext"><span class="listname">${S.lauf ? S.lauf.pruef ? 'KI prüft gerade ein Rezept' : 'KI liest gerade ein Rezept' : esc(S.p.name || 'Ausgelesenes Rezept')}</span><span class="liststat">${S.lauf ? 'Bitte die App offen lassen' : S.p.gesp ? 'Vorschläge der KI ansehen, noch nichts geändert' : 'noch nicht geprüft und nicht gespeichert'}</span></span><span class="chev">${I.chev}</span></a>` : '';
+  const neuHtml = () => !an() ? '' : `${belegt() ? '' : `<div class="field src-pdf" id="ki-pdf" aria-live="polite">${pdfInfo()}</div>`}<div class="field src-foto">${belegt() ? '<span class="hint" style="padding:0">Bitte zuerst das ausgelesene Rezept prüfen.</span>' : `${S.fotos.length ? `<div class="fotos">${S.fotos.map((f, i) => `<div><img src="${f.url}" alt="Foto ${i + 1}"><button data-ki="fotoweg" data-i="${i}" aria-label="Foto ${i + 1} entfernen"><span>×</span></button></div>`).join('')}</div>` : ''}
       ${S.fotos.length < MAX_FOTOS ? `<label class="secondary filebtn">${I.camera} ${S.fotos.length ? 'Weitere Seite' : 'Foto aufnehmen oder wählen'}<input type="file" accept="image/*" multiple id="n-foto" hidden></label>` : ''}<span class="hint" style="padding:0">Bis zu ${MAX_FOTOS} Seiten eines Rezepts. Gerade und ohne Schatten fotografieren.</span>`}</div>`;
-  const neuKnopf = () => !an() ? '' : `<div class="kistart">${S.p || S.lauf ? karte() : `<button class="primary bigbtn" data-ki="starten">Mit KI auslesen</button><p class="hint mitte" style="margin:4px 0 0">${S.fotos.length > 1 ? 'Die Fotos gehen' : 'Das Foto geht'} dafür an Anthropic. Gespeichert wird erst nach deiner Prüfung.</p>`}</div>`;
+  const neuKnopf = () => !an() ? '' : `<div class="kistart">${belegt() ? karte() : `<button class="primary bigbtn" data-ki="starten">Mit KI auslesen</button><p class="hint mitte" style="margin:4px 0 0"><span class="src-foto">${S.fotos.length > 1 ? 'Die Fotos gehen' : 'Das Foto geht'}</span><span class="src-pdf">Die Seiten des PDF gehen</span><span class="src-web">Der Text der Webseite geht</span> dafür an Anthropic. Gespeichert wird erst nach deiner Prüfung.</p>`}</div>`;
   const originale = r => (r.originals || []).length ? `<section class="group"><div class="grouphead"><span class="grouptitle">Original</span></div><div class="card"><button class="row kirow" data-ki="original" data-id="${esc(r.id)}">${I.camera}<span class="listtext"><span class="listname">Originalfoto${r.originals.length > 1 ? 's' : ''} ansehen</span><span class="liststat">${r.originals.length > 1 ? r.originals.length + ' Seiten, ' : ''}beim Rezept gespeichert</span></span><span class="chev">${I.chev}</span></button></div></section>` : '';
 
   /* ---------- Einstellungen ---------- */
@@ -695,9 +821,9 @@ const KI = (() => {
       : c ? `<div class="field"><label>Zugangscode</label><span>•••• •••• •••• auf diesem Gerät gespeichert</span><div class="kiknoepfe"><button class="secondary" data-ki="codeKopieren">Kopieren</button><button class="secondary" data-ki="codeEingeben">Ändern</button><button class="textbtn danger" data-ki="codeWeg">${S.codeWeg ? 'Wirklich entfernen?' : 'Entfernen'}</button></div><span class="hint" style="padding:0">Zum zweiten iPhone: kopieren und dort einfügen. Bitte niemandem sonst geben und nicht in einen Chat schreiben.</span></div>`
       : '<div class="field"><label>Zugangscode</label><span class="hint" style="padding:0">Einmal je iPhone. Er schützt dein Guthaben vor Fremden und ist nicht der API-Schlüssel.</span><div class="kiknoepfe"><button class="primary" data-ki="codeEingeben">Vorhandenen Code eingeben</button><button class="secondary" data-ki="codeNeu">Neuen Code erzeugen</button></div></div>';
     return gruppe('KI-Import', `<div class="card"><div class="schalter"><span id="s-ki">Rezepte mit KI auslesen</span><button role="switch" aria-checked="${an()}" aria-labelledby="s-ki" data-ki="schalter"></button></div>${an() ? codeFeld : ''}</div>
-      <p class="hint" style="margin:0">${an() ? 'Fotos gehen nur an Anthropic, wenn du „Mit KI auslesen“ antippst.' : 'Ausgeschaltet. „Neues Rezept“ sieht aus wie bisher.'}</p>`)
+      <p class="hint" style="margin:0">${an() ? 'Fotos, PDF-Seiten und Webseiten gehen nur an Anthropic, wenn du „Mit KI auslesen“ antippst.' : 'Ausgeschaltet. „Neues Rezept“ sieht aus wie bisher.'}</p>`)
       + (an() && c && !neu ? gruppe('Kosten', `${zustand()}<div class="card">${link(CLOUDFLARE, 'Kostengrenze bei Cloudflare ändern')}${link(GUTHABEN, 'Guthaben bei Anthropic ansehen')}</div><p class="hint" style="margin:0">${S.stand?.seit ? `Erfasst seit ${S.stand.seit.split('-').map(Number).reverse().join('.')}. ` : ''}Das Restguthaben zeigt nur Anthropic an. Es wird nie automatisch aufgeladen.</p>`) : '');
   }
-  const beschaeftigt = () => !!S.lauf || S.speichert || (route().v === 'new' && S.fotos.length > 0);
-  return { WERTE, HERKUNFT, an, name: () => S.fotos.length ? S.name : '', entwurf: () => !!S.p, laden, allesWeg, nachziehen, amRezept, ansicht, karte, neuHtml, neuKnopf, originale, einstellungen, beschaeftigt, laeuft: () => !!S.lauf, verlassen: () => { S.wieder = null; S.codeWeg = false; if (S.nullen === 'frage') S.nullen = ''; S.neuerCode = ''; S.weg = false; zu(); }, rechne, uebertragen, rezeptAus };
+  const beschaeftigt = () => !!S.lauf || S.speichert || (route().v === 'new' && (S.fotos.length > 0 || !!S.pdf));
+  return { WERTE, HERKUNFT, an, name: () => S.fotos.length || S.link || S.pdf ? S.name : '', link: () => S.link, entwurf: () => !!(S.p || S.auswahl), adresse, pdfDatei: () => S.pdf?.daten ? new File([S.pdf.daten], S.pdf.name, { type: 'application/pdf' }) : null, laden, allesWeg, nachziehen, amRezept, ansicht, karte, neuHtml, neuKnopf, originale, einstellungen, beschaeftigt, laeuft: () => !!S.lauf, verlassen: () => { S.wieder = null; S.codeWeg = false; if (S.nullen === 'frage') S.nullen = ''; S.neuerCode = ''; S.weg = false; zu(); }, rechne, uebertragen, rezeptAus };
 })();
