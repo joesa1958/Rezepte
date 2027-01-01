@@ -339,6 +339,14 @@ const T = {
     assert.deepEqual(r.ingredients, ['1 TL Salz (gestrichen)', '2 EL Mehl (gehäuft)', '1 1/2 TL Zucker', '1 große Tomate', '113 g Butter, weich (1 stick)', '120 ml Milch (1/2 cup)', 'etwa 250 g Mehl (2 cups)', '1 Dose (400 g) Tomaten']); assert.equal(r.steps[0], 'Form (9 x 5 Zoll, etwa 23 x 13 cm) fetten.');
     await page.evaluate(() => { location.hash = '#/'; }); await page.locator('a.cattile', { hasText: 'Ohne Kategorie' }).click(); await page.getByRole('heading', { name: 'Ohne Kategorie' }).waitFor(); await page.getByText('Eintopf').first().click(); await page.locator('.rtitle').waitFor(); assert.equal(r.times.garen, 50); assert.ok(!r.times.gesamt && !r.times.orig?.gesamt); await ruhig(x);
   },
+  async 'Ab 1.000 ml steht überall L, gespeichert bleibt der Wortlaut'() {
+    const x = await app(); const { page, d } = x;
+    const a = await page.evaluate(() => [['1 l Brühe'], ['999 ml Milch'], ['1000 ml Milch'], ['1.25 l Wasser'], ['900–1100 ml Brühe'], ['500 ml Milch'], ['½ l Milch', 3], ['1 l Milch', .5], ['900 ml Milch', 1.5]].map(([t, k]) => ingParts(t, k || 1).qty));
+    assert.deepEqual(a, ['1 L', '1 L', '1 L', '1,25 L', '0,9–1,1 L', '500 ml', '1,5 L', '500 ml', '1,35 L']);
+    assert.equal(await page.evaluate(() => inLiter('Mit 1.000 ml Brühe, 4 Liter Wasser, 1.250 ml und 500 ml, ½ l, https://x.de/?m=1000ml')), 'Mit 1 L Brühe, 4 L Wasser, 1,25 L und 500 ml, ½ l, https://x.de/?m=1000ml');
+    await page.evaluate(() => { commit({ t: 'setRecipe', id: 'alt', patch: { ingredients: ['1000 ml Brühe'], steps: ['1.000 ml Brühe aufkochen.'] } }, true); location.hash = '#/rezept/alt'; }); await page.locator('.steptext').getByText('1 L Brühe aufkochen.').waitFor(); await gespeichert(page);
+    assert.deepEqual([doc(d).recipes.alt.ingredients, doc(d).recipes.alt.steps], [['1000 ml Brühe'], ['1.000 ml Brühe aufkochen.']]); await page.evaluate(() => { location.hash = '#/rezept/alt/kochen'; }); await page.locator('.zqty').getByText('1 L', { exact: true }).waitFor(); await page.getByRole('button', { name: 'Zubereitung', exact: true }).click(); await page.locator('.ktext').getByText('1 L Brühe').waitFor(); await ruhig(x);
+  },
   async 'PDF-Funktion lädt nicht: eigene Meldung, kein KI-Aufruf'() {
     const x = await app(); const { page, d } = x; await page.route('**/lib/pdf.min.mjs', r => r.fulfill({ status: 404, body: '' }));
     await pdfRein(page, pdf(['Brot'])); await page.getByText('PDF-Funktion konnte nicht geladen werden').waitFor(); await los(page); assert.deepEqual(d.ki, []);

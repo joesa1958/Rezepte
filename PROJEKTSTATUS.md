@@ -60,6 +60,8 @@ Mit Playwright und Chromium prüft `python tests/schritte.py` beide Ansichten. E
 - Mehrere Rezepte im PDF: Der erste Auftrag liefert nur die Liste, danach wird jedes gewählte Rezept einzeln gelesen und geprüft.
 - „Ohne KI anlegen“ ist der bisherige kostenlose Weg. Ohne eingeschaltete KI sieht „Neues Rezept“ aus wie bisher.
 - Keine neuen Felder in `rezepte.json`, keine Änderung an vorhandenen Rezepten.
+- Aus dem Gerätetest am 1.1.2027: Gerichtfoto aus dem PDF wird Rezeptbild (ohne KI), Gesamtzeit kürzer als Kochzeit wird gefragt, „1 gestr. TL Salz“ wird „1 TL Salz (gestrichen)“ und „1 stick (113 g) Butter“ wird „113 g Butter (1 stick)“ (beides wegen GutEssen, nur beim Import), „Ohne Kategorie“ lässt sich öffnen (Fehler bestand schon vorher), Kartoffeln zählen beim Sammelwort „Gemüse“.
+- Regel von Jörg: 1000 ml sind 1 L. Ab 1.000 ml zeigt die App überall L, darunter ml. Nur Anzeige, gespeicherte Texte bleiben.
 
 ## V74 · Verbrauch zurücksetzen (1.1.2027)
 

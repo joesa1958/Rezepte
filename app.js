@@ -513,6 +513,7 @@ const FREMD_KLAMMER = new RegExp(`\\((${NUM})(?:\\s*[-–]\\s*(${NUM}))? (cups?|
 function ingParts(text, k = 1) { // „etwa 150 g Zucker (¾ cup)“: das Originalmaß in der Klammer wächst mit
   const p = ingTeile(text, k);
   if (k !== 1 && p.rest) p.rest = p.rest.replace(FREMD_KLAMMER, (x, a, b, u) => `(${fmtNum(parseNum(a) * k)}${b ? '–' + fmtNum(parseNum(b) * k) : ''} ${u})`);
+  if (p.rest) p.rest = inLiter(p.rest);
   return p;
 }
 function ingTeile(text, k) {
@@ -525,12 +526,10 @@ function ingTeile(text, k) {
   const u = m[5] ? m[5].trim() : '';
   const mu0 = METRISCH[u.replace(/\.$/, '')];
   if (mu0 && mu0[0] === 'ml') {
-    /* Flüssigkeiten: Jörg will ml (z. B. „1.000 ml“), ab 2.000 ml Liter */
-    const f = mu0[2], va = a * f * k, vb = m[4] ? b * f * k : NaN;
-    /* bis 1.999 ml in ml, ab 2.000 ml in Liter (ausgeschrieben, auf 0,1 gerundet) */
-    const liter = (isNaN(vb) ? va : vb) >= 2000;
-    const fm = v => liter ? String(Math.round(v / 100) / 10).replace('.', ',') : (v >= 1000 ? Math.round(v / 50) * 50 : Number(metrKlein(v))).toLocaleString('de-DE');
-    return { qty: (m[1] || '') + fm(va) + (m[4] ? '–' + fm(vb) : '') + (liter ? ' Liter' : ' ml'), rest: t.slice(m[0].length) };
+    /* Flüssigkeiten (Jörg, 1.1.2027: „1000 ml sind 1 L“): unter 1.000 ml in ml, ab da in L. Nur umgerechnete Mengen werden auf 50 ml gerundet. */
+    const f = mu0[2], va = a * f * k, vb = m[4] ? b * f * k : NaN, gross = +metrKlein(isNaN(vb) ? va : vb) >= 1000;
+    const fm = v => gross ? literZahl(k === 1 && v >= 1000 ? v : Math.round(v / 50) * 50) : metrKlein(v);
+    return { qty: (m[1] || '') + fm(va) + (m[4] ? '–' + fm(vb) : '') + (gross ? ' L' : ' ml'), rest: t.slice(m[0].length) };
   }
   const mu = k !== 1 && mu0;
   if (mu) {
@@ -563,6 +562,12 @@ function ingTeile(text, k) {
   return { qty: q, rest };
 }
 const METRISCH = { kg: ['g', 'kg', 1000], Kilo: ['g', 'kg', 1000], g: ['g', 'kg', 1], Gramm: ['g', 'kg', 1], mg: ['g', 'kg', 0.001], l: ['ml', 'l', 1000], L: ['ml', 'l', 1000], Ltr: ['ml', 'l', 1000], Liter: ['ml', 'l', 1000], ml: ['ml', 'l', 1], cl: ['ml', 'l', 10], dl: ['ml', 'l', 100] };
+const literZahl = ml => (Math.round(ml) / 1000).toLocaleString('de-DE', { maximumFractionDigits: 3 });
+/* Dasselbe für Texte (Schritte, Notizen, Klammern): nur die Anzeige, gespeichert bleibt der Wortlaut */
+const inLiter = t => String(t ?? '').replace(/(?<![\w/=&.,-])(\d+(?:[.,]\d+)*)(?:(\s*[-–]\s*)(\d+(?:[.,]\d+)*))?\s?(ml|l|L|Liter|Ltr\.?)(?![\wäöüß])/g, (x, a, s, b, u) => {
+  const f = u === 'ml' ? 1 : 1000, zahl = z => (/^\d{1,3}(\.\d{3})+$/.test(z) ? +z.replace(/\./g, '') : parseFloat(z.replace(',', '.'))) * f, v = zahl(b || a);
+  return v >= 1000 ? literZahl(zahl(a)) + (b ? '–' + literZahl(v) : '') + ' L' : x;
+});
 /* unter 1000: ganze Zahl, ab 100 auf 5 gerundet, mindestens 1 */
 function metrKlein(v) { return String(Math.max(1, v >= 100 ? Math.round(v / 5) * 5 : Math.round(v))); }
 /* ab 1000: in kg/l, auf 50 g bzw. 50 ml gerundet, mit Komma */
@@ -1212,7 +1217,7 @@ async function recipePdf(id) {
   const steps = r.steps.filter(s => s.trim());
   if (!note && steps.length) {
     kopf('Zubereitung');
-    steps.forEach((s, i) => { platz(10); const y0 = y; text(String(i + 1) + '.', L, 8, 11, 'bold', [37, 90, 125]); y = y0; text(s, L + 8, W - 8, 11); y += 2; });
+    steps.forEach((s, i) => { platz(10); const y0 = y; text(String(i + 1) + '.', L, 8, 11, 'bold', [37, 90, 125]); y = y0; text(inLiter(s), L + 8, W - 8, 11); y += 2; });
   }
   const nw = r.nutrition;
   if (!note && nw && (nw.g100 || nw.port)) {
@@ -1230,7 +1235,7 @@ async function recipePdf(id) {
     if (quellen.length) text(quellen.join('. ') + '.', L, W, 8.5, 'normal', [110, 110, 100]);
     if (ohneWerte(nw)) text(ohneWerte(nw), L, W, 8.5, 'normal', [110, 110, 100]);
   }
-  if (r.notes) { kopf(note ? 'Notiz' : 'Notizen'); text(r.notes, L, W, 10.5); }
+  if (r.notes) { kopf(note ? 'Notiz' : 'Notizen'); text(inLiter(r.notes), L, W, 10.5); }
   const name = (r.name || 'Rezept').replace(/[\\/:*?"<>|]+/g, ' ').trim() + '.pdf';
   return new File([doc.output('blob')], name, { type: 'application/pdf' });
 }
@@ -1287,7 +1292,7 @@ function vRecipe(id) {
       <h1 class="rtitle">${esc(r.name || 'Ohne Namen')}</h1>
       ${!isNote(r) ? zeitenHtml(r) : ''}${linkKnopf(r) ? linkKarte(r) : ''}
       ${note && r.pdf ? pdfCard(r) : ''}
-      ${note ? `${r.notes ? `<div class="card">${noteHtml(r.notes)}</div>` : r.pdf ? '' : `<div class="card"><div class="empty">Diese Notiz ist noch leer. Über den Stift oben schreibst du den Text.</div></div>`}` : ''}
+      ${note ? `${r.notes ? `<div class="card">${noteHtml(inLiter(r.notes))}</div>` : r.pdf ? '' : `<div class="card"><div class="empty">Diese Notiz ist noch leer. Über den Stift oben schreibst du den Text.</div></div>`}` : ''}
       ${!note && r.serves ? `<div class="stepper"><span>${(r.yieldUnit || 'Personen')}</span><div class="stepbtns">
         <button data-act="serves" data-d="-1" aria-label="Weniger" ${n <= 1 ? 'disabled' : ''}>−</button><b>${n}</b><button data-act="serves" data-d="1" aria-label="Mehr">+</button></div></div>
         ${k !== 1 ? `<div class="hint" style="margin-top:-8px">Mengen für ${n} statt ${r.serves} ${mengeWort(r, r.serves)} umgerechnet · <button class="textbtn small" data-act="servesReset">zurück auf ${r.serves}</button></div>` : ''}` : ''}
@@ -1298,9 +1303,9 @@ function vRecipe(id) {
         <ul class="card inglist">${r.ingredients.map(t => ingHtml(t, k)).join('')}</ul></section>` : ''}
       ${!note ? shopHtml(r) : ''}
       ${steps.length ? `<section class="group"><div class="grouphead"><span class="grouptitle">Zubereitung</span></div>
-        ${preheatHtml(steps, phWhen(preheat(steps)))}<ol class="card steplist">${((gl, si) => steps.map((s, i) => { const g = gl[i]; return `<li class="${g ? 'garstep' : ''}"><span class="stepn">${i + 1}</span><span class="stepbody">${stepMarks(g, s)}${stepIngHtml(si[i], k)}<span class="steptext">${linkify(s)}</span></span></li>`; }).join(''))(garList(steps), stepIngs(r))}</ol></section>` : ''}
+        ${preheatHtml(steps, phWhen(preheat(steps)))}<ol class="card steplist">${((gl, si) => steps.map((s, i) => { const g = gl[i]; return `<li class="${g ? 'garstep' : ''}"><span class="stepn">${i + 1}</span><span class="stepbody">${stepMarks(g, s)}${stepIngHtml(si[i], k)}<span class="steptext">${linkify(inLiter(s))}</span></span></li>`; }).join(''))(garList(steps), stepIngs(r))}</ol></section>` : ''}
       ${!note ? naehrHtml(r) + KI.amRezept(r) : ''}
-      ${!note && r.notes ? `<section class="group"><div class="grouphead"><span class="grouptitle">Notizen</span></div><div class="card"><div class="para notes">${linkify(r.notes)}</div></div></section>` : ''}
+      ${!note && r.notes ? `<section class="group"><div class="grouphead"><span class="grouptitle">Notizen</span></div><div class="card"><div class="para notes">${linkify(inLiter(r.notes))}</div></div></section>` : ''}
       ${KI.originale(r)}
       ${r.pdf && !note ? `<section class="group"><div class="grouphead"><span class="grouptitle">Original</span></div>${pdfCard(r)}</section>` : ''}
       ${r.source && !linkKnopf(r) ? `<section class="group"><div class="grouphead"><span class="grouptitle">Quelle</span></div><div class="card"><a class="row" href="${esc(linkHref(r.source))}" target="_blank" rel="noopener">${I.link}<span class="label">${esc(/^(https?:|www\.)/i.test(r.source) ? linkShort(r.source) : r.source)}</span><span class="chev">${I.chev}</span></a></div></section>` : ''}
@@ -1453,7 +1458,7 @@ function vCook(id) {
     <div class="cooktitle">${esc(r.name)}</div>${tabs}
     ${(o => o && x.i >= o.ab && x.i < o.at ? preheatHtml(r.steps, phWhen(o)) : '')(preheat(r.steps))}
     <div class="current kwrap"><div class="kcard step ${g ? 'garstep' : ''} ${x.text.length > 220 ? 'long' : ''} ${d ? 'isdone' : ''} ${slide}">
-      <span class="whead">Schritt ${ci + 1} von ${seq.length}${d ? ' · erledigt' : ''}</span>${stepMarks(g, x.text)}${stepIngHtml(stepIngs(r)[x.i], k)}<div class="ktext">${esc(x.text)}</div>
+      <span class="whead">Schritt ${ci + 1} von ${seq.length}${d ? ' · erledigt' : ''}</span>${stepMarks(g, x.text)}${stepIngHtml(stepIngs(r)[x.i], k)}<div class="ktext">${esc(inLiter(x.text))}</div>
     </div></div>
     ${dots}
     ${d ? `<button class="done-btn undo" data-act="cookUndo">Wieder offen</button>`
