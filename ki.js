@@ -39,7 +39,8 @@ const KI = (() => {
   async function laden() {
     try { const e = await db('readonly', s => s.get('entwurf')); if (e && (e.p || e.auswahl) && !belegt()) { const pdf = await db('readonly', s => s.get('pdf')); if (belegt()) return; S.p = e.p; S.fotos = (e.fotos || []).map(foto); S.auswahl = pdf && e.auswahl || null; S.pdf = pdf || null; S.bild = e.bild ? bildAus(e.bild) : null; if (S.p?.art) S.art = S.p.art; else if (S.auswahl) S.art = 'pdf'; } } catch (e) {}
   }
-  function leeren() { S.fotos.forEach(f => URL.revokeObjectURL(f.url)); if (S.bild) URL.revokeObjectURL(S.bild.url); pdfZu(); Object.assign(S, { art: 'foto', link: '', pdf: null, pdfFehler: '', auswahl: null, wahl: 0, bild: null, fotos: [], name: '', kat: '', p: null, fehler: null, ort: null, weg: false, del: null, orig: true, pruefId: null }); }
+  const bildWeg = () => { if (S.bild) URL.revokeObjectURL(S.bild.url); S.bild = null; };
+  function leeren() { S.fotos.forEach(f => URL.revokeObjectURL(f.url)); bildWeg(); pdfZu(); Object.assign(S, { art: 'foto', link: '', pdf: null, pdfFehler: '', auswahl: null, wahl: 0, bild: null, fotos: [], name: '', kat: '', p: null, fehler: null, ort: null, weg: false, del: null, orig: true, pruefId: null }); }
   async function allesWeg() { S.lauf?.stop.abort(); S.lauf = null; leeren(); S.stand = null; S.neuerCode = ''; lsDel('kiCode'); lsDel('kiAn'); await entwurfWeg(); }
 
   /* ---------- Fotos ---------- */
@@ -74,9 +75,39 @@ const KI = (() => {
   }
   const pdfInfo = () => { const d = S.pdf; return S.pdfFehler ? `<span class="hint" role="alert" style="padding:0;color:var(--danger)">${S.pdfFehler}</span>` : !d ? '' : !d.seiten ? '<span class="hint" style="padding:0">PDF wird geöffnet …</span>' : d.seiten <= MAX_SEITEN ? `<span class="hint" style="padding:0">${d.seiten === 1 ? '1 Seite' : d.seiten + ' Seiten'}</span>` : `<span class="hint" style="padding:0">${d.seiten} Seiten. Die KI liest höchstens ${MAX_SEITEN} auf einmal. Auf welchen Seiten steht das Rezept?</span><div class="seiten"><label>von <input data-kis="von" inputmode="numeric" maxlength="4" value="${d.von}"></label><label>bis <input data-kis="bis" inputmode="numeric" maxlength="4" value="${d.bis}"></label></div>`; };
   const pdfFeld = () => { const e = $('#ki-pdf'); if (e) e.innerHTML = pdfInfo(); };
+  /** Größtes Foto einer Seite suchen: {f: Anteil der Seite, x, y, w, h in Punkten} oder null. Logos sind zu klein, ganzseitige Bilder sind Scans. */
+  async function fotoStelle(s) {
+    const { OPS } = await loadPdfJs(), { fnArray, argsArray } = await s.getOperatorList(), v = s.getViewport({ scale: 1 }), ganz = v.width * v.height;
+    const mal = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
+    const feld = (m, x0, y0, x1, y1) => { const e = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(([x, y]) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]), X = e.map(q => q[0]), Y = e.map(q => q[1]); return [Math.min(...X), Math.min(...Y), Math.max(...X), Math.max(...Y)]; };
+    const schnitt = (a, b) => [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])];
+    let m = v.transform, rand = [0, 0, v.width, v.height], pfad = null, summe = 0, bestes = null; const stapel = [];
+    fnArray.forEach((fn, i) => {
+      const a = argsArray[i];
+      if (fn === OPS.save || fn === OPS.paintFormXObjectBegin) stapel.push([m, rand]);
+      if (fn === OPS.restore || fn === OPS.paintFormXObjectEnd) [m, rand] = stapel.pop() || [m, rand];
+      else if (fn === OPS.transform) m = mal(m, a);
+      else if (fn === OPS.paintFormXObjectBegin) { if (a[0]) m = mal(m, a[0]); if (a[1]) rand = schnitt(rand, feld(m, ...a[1])); }
+      else if (fn === OPS.constructPath) { const q = a[2]; pfad = q && q.every(Number.isFinite) ? feld(m, ...q) : null; }
+      else if ((fn === OPS.clip || fn === OPS.eoClip) && pfad) rand = schnitt(rand, pfad);
+      else if (fn === OPS.paintImageXObject || fn === OPS.paintInlineImageXObject) {
+        const [x, y, x1, y1] = schnitt(rand, feld(m, 0, 0, 1, 1)), w = x1 - x, h = y1 - y, px = a[1] || a[0]?.width, py = a[2] || a[0]?.height; if (!(w > 0 && h > 0)) return;
+        const f = w * h / ganz; summe += f;
+        if (px >= 300 && py >= 200 && f > .04 && f < .7 && w / h > .4 && w / h < 2.8 && (!bestes || f > bestes.f)) bestes = { f, x, y, w, h };
+      }
+    });
+    return summe < .85 ? bestes : null;
+  }
+  /** Diesen Ausschnitt der Seite in guter Größe zeichnen, ohne KI */
+  async function fotoAus(s, o) {
+    const k = Math.min(1400 / Math.max(o.w, o.h), 6), c = document.createElement('canvas'); c.width = Math.floor(o.w * k); c.height = Math.floor(o.h * k);
+    await s.render({ canvasContext: c.getContext('2d'), viewport: s.getViewport({ scale: k, offsetX: -o.x * k, offsetY: -o.y * k }) }).promise;
+    const b = await new Promise(f => c.toBlob(f, 'image/jpeg', .85)); c.width = c.height = 0;
+    return b ? { typ: 'image/jpeg', daten: base64(await b.arrayBuffer()) } : null;
+  }
   /** Seiten als Bilder, damit auch Scans und Handschrift mitkommen. Je mehr Seiten, desto kleiner, zusammen höchstens etwa 4 MB. */
   async function pdfSeiten(von, bis, halt) {
-    const d = await pdfDoc(), n = bis - von + 1, grenze = Math.min(1.4e6, 4e6 / n), aus = []; let text = '';
+    const d = await pdfDoc(), n = bis - von + 1, grenze = Math.min(1.4e6, 4e6 / n), aus = []; let text = '', bild = null, wert = 0;
     for (let nr = von; nr <= bis; nr++) {
       if (halt()) return null;
       const s = await d.getPage(nr), g = s.getViewport({ scale: 1 }); let b = null;
@@ -90,9 +121,10 @@ const KI = (() => {
       aus.push(await b.arrayBuffer());
       const t = (await s.getTextContent().catch(() => ({ items: [] }))).items.map(i => (i.str || '') + (i.hasEOL ? '\n' : '')).join('').trim();
       if (t) text += `Seite ${nr - von + 1}:\n${t}\n\n`;
+      try { const o = await fotoStelle(s), w = o ? o.f * (nr === von ? 1 : .7) : 0; if (w > wert) { const b = await fotoAus(s, o); if (b) { bild = b; wert = w; } } } catch (e) {} // ohne Rezeptbild geht es genauso weiter
       s.cleanup();
     }
-    return { bilder: aus, text: new TextEncoder().encode(text).length <= 19000 ? text.trim() : '' };
+    return { bilder: aus, bild, text: new TextEncoder().encode(text).length <= 19000 ? text.trim() : '' };
   }
 
   /* ---------- Webseite ---------- */
@@ -159,7 +191,7 @@ const KI = (() => {
         was = { modus: 'import', art: 'pdf', bilder: seiten.bilder.map(base64), ...(seiten.text ? { text: seiten.text } : {}), ...(nur ? { nur: nur.name } : {}) };
       } else was = { modus: 'import', bilder: S.fotos.map(f => base64(f.daten)) };
       const body = JSON.stringify({ id: crypto.randomUUID(), ...was });
-      lauf.seiten = seiten?.bilder;
+      lauf.seiten = seiten?.bilder; lauf.bild = seiten?.bild;
       const vorher = alt && stand(alt);
       if (alt) lauf.stand = vorher;
       await new Promise(r => setTimeout(r, 50)); // erst zeichnen, „Abbrechen“ soll hier noch greifen
@@ -185,7 +217,7 @@ const KI = (() => {
       if (lauf.seiten) { S.fotos.forEach(f => URL.revokeObjectURL(f.url)); S.fotos = lauf.seiten.map(foto); }
       S.p = uebertragen(rez); S.p.art = S.art;
       if (S.art === 'link') { S.p.quelle = adresse(antwort.ergebnis.adresse) || S.link; if (antwort.ergebnis.bild) try { S.bild = bildAus(antwort.ergebnis.bild); } catch (e) { S.bild = null; } }
-      if (S.art === 'pdf') { if (nur) { S.p.ausPdf = S.wahl; if (!S.p.name) S.p.name = nur.name; } await pdfSichern().catch(() => {}); }
+      if (S.art === 'pdf') { bildWeg(); if (lauf.bild) S.bild = bildAus(lauf.bild); if (nur) { S.p.ausPdf = S.wahl; if (!S.p.name) S.p.name = nur.name; } await pdfSichern().catch(() => {}); }
       S.orig = true; S.ort = null; S.weg = false; S.del = null;
       try { await sichern(); } catch (e) { toast('Bitte gleich prüfen: Der Entwurf konnte nicht zwischengespeichert werden'); }
     } else S.fehler = rez ? { code: 'kein_rezept', kosten: true } : { code: antwort?.fehler || 'abbruch', kosten: !antwort || antwort.kostenMoeglich === true };
@@ -202,7 +234,10 @@ const KI = (() => {
   /* ---------- Ergebnis in die Prüfansicht übertragen ---------- */
   const EINHEIT = [[/^pers|^leute|^esser/i, 'Personen'], [/^portion/i, 'Portionen'], [/^st(ü|ue)ck|^stk/i, 'Stück'], [/^brötchen/i, 'Brötchen'], [/^brote?$/i, 'Brote'], [/^kuchen$/i, 'Kuchen'], [/^bleche?$/i, 'Bleche'], [/^gl(a|ä)s(er)?$/i, 'Gläser'], [/^flaschen?$/i, 'Flaschen']];
   const dp = (t, kopf) => kopf && !/:\s*$/.test(t) ? t + ':' : t;
+  /* „1 gestr. TL Salz“ wird „1 TL Salz (gestrichen)“: So erkennen App und GutEssen die Einheit. Nichts geht verloren. */
+  const loeffel = t => t.replace(/^((?:\D{0,12}\s)?[\d½¼¾⅓⅔⅛][\d\s.,/½¼¾⅓⅔⅛–-]*)\s*(gestr|geh)(?:\.|ichene[rn]?|äufte[rn]?)\s*(EL|TL|Esslöffel|Teelöffel)\s+(.+)$/i, (_, q, art, u, n) => `${q.trim()} ${/^(EL|ess)/i.test(u) ? 'EL' : 'TL'} ${n} (${/^gestr/i.test(art) ? 'gestrichen' : 'gehäuft'})`);
   function uebertragen(r) {
+    r = { ...r, zutaten: r.zutaten.map(z => ({ ...z, text: loeffel(z.text), vorschlaege: (z.vorschlaege || []).map(loeffel) })), vorschlaege: r.vorschlaege && r.vorschlaege.map(v => /^zutat/.test(v.stelle) && v.text ? { ...v, text: loeffel(v.text) } : v) };
     const zeile = (z, i) => ({ t: dp(z.text, z.kopf), alt: dp(z.text, z.kopf), nr: i + 1, grund: z.unsicher ? z.grund || 'Schlecht lesbar' : '', wahl: (z.vorschlaege || []).map(v => dp(v, z.kopf)).filter((v, j, a) => a.indexOf(v) === j), stelle: z.stelle || null });
     const roh = [r.menge, r.einheit].filter(Boolean).join(' '), eh = r.einheit ? (EINHEIT.find(([re]) => re.test(r.einheit)) || [])[1] : 'Personen', zahl = /^\d{1,2}$/.test(r.menge || '') && +r.menge > 0;
     const passt = zahl && !!eh;
@@ -219,7 +254,13 @@ const KI = (() => {
       zeiten: Object.fromEntries(ZEITEN.map(a => [a, { min: z[a] || null, vorlage: '', orig: false, grund: '', wahl: [] }])), nw: e.naehrwerte || null, altNw: r.nutrition ? clone(r.nutrition) : null, vor: vorAus(e.vorschlaege), st: {}, hand: { g100: {}, portion: {} }, hoch: [] };
   }
   const unklar = x => !!x.grund && !x.ok;
-  const offen = () => S.p ? [...S.p.zutaten, ...S.p.schritte, ...ZEITEN.map(a => S.p.zeiten[a])].filter(unklar).length : 0;
+  /** Gesamtzeit der Vorlage kürzer als eine einzelne Zeit: nachfragen statt stillschweigend speichern. Kostet nichts. */
+  function zeitenAbgleich(p) {
+    const g = p.zeiten.gesamt, [a, lang] = ['arbeit', 'garen', 'ruhe'].filter(x => !unklar(p.zeiten[x])).map(x => [x, p.zeiten[x].min || 0]).sort((x, y) => y[1] - x[1])[0] || ['', 0], k = g.min && lang > g.min ? a + lang + '/' + g.min : '';
+    if (k === (g.konflikt || '')) return;
+    Object.assign(g, k ? { konflikt: k, ok: false, wahl: [], grund: `Passt nicht zusammen: ${ZEITWORT[a]} ${lang} Minuten, Gesamt aber nur ${g.min} Minuten.` } : { konflikt: '', grund: '' });
+  }
+  const offen = () => { if (!S.p) return 0; if (!S.p.gesp) zeitenAbgleich(S.p); return [...S.p.zutaten, ...S.p.schritte, ...ZEITEN.map(a => S.p.zeiten[a])].filter(unklar).length; };
 
   /* ---------- Nährwerte: gleiche Rechnung wie im Worker (src/naehrwerte.js), damit Korrekturen sofort stimmen ---------- */
   const GEWICHT = { g: 1, kg: 1000 }, RAUM = { ml: 1, l: 1000, cl: 10, dl: 100, TL: 5, EL: 15 };
@@ -516,9 +557,9 @@ const KI = (() => {
         p.hoch.push(m.path_display || m.path_lower); await sichern().catch(() => {});
       }
       if (p.art === 'pdf' && !p.pdf) { const m = await dbxPutFile(`${PHOTO_DIR}/${p.id}/${safeName(clean1(S.pdf.name) || p.name)}.pdf`, new Blob([S.pdf.daten], { type: 'application/pdf' })); p.pdf = m.path_display || m.path_lower; await sichern().catch(() => {}); }
-      if (S.bild && !p.ohneBild && !p.photo) { const b = await shrinkImage(await (await fetch(S.bild.url)).blob()).catch(() => null); if (b) { const m = await dbxPutFile(`${PHOTO_DIR}/${p.id}/foto-web.jpg`, b); p.photo = m.path_display || m.path_lower; await sichern().catch(() => {}); } }
-    } catch (e) { S.speichert = false; render(); toast(p.art === 'pdf' ? 'Das Original-PDF konnte nicht gespeichert werden. Der Entwurf bleibt erhalten.' : p.art === 'link' ? 'Das Bild konnte nicht gespeichert werden. Der Entwurf bleibt erhalten.' : 'Die Originalfotos konnten nicht gespeichert werden. Der Entwurf bleibt erhalten.'); return; }
-    const r = rezeptAus(p), photo = p.ohneBild ? '' : p.photo; if (photo) r.notes = [r.notes, 'Foto: ' + seitenname(p.quelle)].filter(Boolean).join('\n');
+      if (S.bild && !p.ohneBild && !p.photo) { const b = await shrinkImage(await (await fetch(S.bild.url)).blob()).catch(() => null); if (b) { const m = await dbxPutFile(`${PHOTO_DIR}/${p.id}/foto-${p.art === 'pdf' ? 'pdf' : 'web'}.jpg`, b); p.photo = m.path_display || m.path_lower; await sichern().catch(() => {}); } }
+    } catch (e) { S.speichert = false; render(); toast(p.art === 'pdf' ? 'Original-PDF oder Bild konnten nicht gespeichert werden. Der Entwurf bleibt erhalten.' : p.art === 'link' ? 'Das Bild konnte nicht gespeichert werden. Der Entwurf bleibt erhalten.' : 'Die Originalfotos konnten nicht gespeichert werden. Der Entwurf bleibt erhalten.'); return; }
+    const r = rezeptAus(p), photo = p.ohneBild ? '' : p.photo; if (photo && /^https?:/i.test(p.quelle)) r.notes = [r.notes, 'Foto: ' + seitenname(p.quelle)].filter(Boolean).join('\n');
     commit({ t: 'setRecipe', id: p.id, patch: { ...r, ...(p.hoch.length ? { originals: p.hoch } : {}), ...(p.pdf ? { pdf: p.pdf } : {}), ...(photo ? { photo } : {}) } }, true);
     S.speichert = false;
     if (await weiterImPdf(p, true)) { toast('Rezept gespeichert'); return; }
@@ -530,7 +571,7 @@ const KI = (() => {
     if (!S.auswahl || p.ausPdf === undefined) return false;
     if (fertig) S.auswahl[p.ausPdf].id = p.id;
     const offen = S.auswahl.findIndex(x => !x.id); if (offen < 0) return false;
-    S.fotos.forEach(f => URL.revokeObjectURL(f.url)); Object.assign(S, { p: null, fotos: [], name: '', ort: null, weg: false, del: null, orig: true, wahl: offen });
+    bildWeg(); S.fotos.forEach(f => URL.revokeObjectURL(f.url)); Object.assign(S, { p: null, fotos: [], name: '', ort: null, weg: false, del: null, orig: true, wahl: offen });
     await sichern().catch(() => {}); render(); window.scrollTo(0, 0); return true;
   }
   async function auswahlEnde() { await entwurfWeg(); leeren(); newSrc = 'selbst'; location.replace('#/'); }
@@ -554,6 +595,7 @@ const KI = (() => {
     return true;
   }
   function naechste() {
+    if (!$('[data-zweifel]')) render();
     const x = [...S.p.zutaten, ...S.p.schritte].find(unklar); if (x) zuStelle(x);
     const e = $('[data-zweifel]'), kopf = $('.kipruef .top'); if (!e) return;
     window.scrollTo(0, window.scrollY + e.getBoundingClientRect().top - (kopf ? kopf.offsetHeight : 0) - 12);
@@ -711,7 +753,7 @@ const KI = (() => {
   function vorHtml(p) {
     if (!p.vor) return '';
     const l = alleVor(p), n = l.filter(v => !v.st).length; S.eig = eigene(p).map(v => v.id + v.grund).join();
-    if (!l.length) return gruppe('Prüfung durch die KI', '<div class="card"><div class="para" style="color:var(--ink)">Der KI ist nichts aufgefallen. Zutaten, Mengen, Zeiten und Zubereitung passen zusammen.</div></div>');
+    if (!l.length) return gruppe('Prüfung durch die KI', '<div class="card"><div class="para" style="color:var(--ink)">' + (!p.gesp && offen() ? 'Die KI hat keine Vorschläge. Bitte klär nur noch die gelb markierten Stellen.' : 'Der KI ist nichts aufgefallen. Zutaten, Mengen, Zeiten und Zubereitung passen zusammen.') + '</div></div>');
     const karte = v => {
       const alt = v.st ? v.bisher : v.bisher = v.stelle === 'zutat' ? p.zutaten.find(x => x.nr === v.zeile)?.t : v.stelle === 'schritt' ? p.schritte.find(x => x.nr === v.zeile)?.t : v.stelle === 'menge' && p.menge ? p.menge + ' ' + p.einheit : v.stelle === 'zeit' && p.zeiten[v.zeitart].min ? p.zeiten[v.zeitart].min + ' Minuten' : '';
       const nurInfo = v.stelle === 'hinweis', wert = v.stelle === 'zeit' ? v.minuten + ' Minuten' : v.text;
@@ -766,7 +808,7 @@ const KI = (() => {
         <div class="field"><label for="p-menge">Menge (für wie viele?)</label><div class="mengerow"><input class="leer" id="p-menge" data-kif="menge" inputmode="numeric" maxlength="2" value="${esc(p.menge)}" placeholder="nicht angegeben"><select data-kif="einheit" aria-label="Einheit der Menge">${MENGE.map(u => `<option${u === p.einheit ? ' selected' : ''}>${u}</option>`).join('')}</select></div>${p.mengeVorlage ? `<span class="hint" style="padding:0">In der Vorlage: ${esc(p.mengeVorlage)}</span>` : ''}</div>
         <div class="field"><label for="p-quelle">Quelle (Link oder Buch)</label><input class="leer" id="p-quelle" data-kif="quelle" value="${esc(p.quelle)}" placeholder="nicht angegeben"></div>
         <div class="field"><label for="p-notizen">Notizen (Tipps und Hinweise)</label><textarea class="leer" id="p-notizen" data-kif="notizen" rows="2" placeholder="keine in der Vorlage">${esc(p.notizen)}</textarea></div></div>`)}
-      ${S.bild ? gruppe('Bild der Webseite', `<div class="card webbild"><img src="${S.bild.url}" alt="Rezeptbild der Webseite"${p.ohneBild ? ' class="aus"' : ''}><button class="secondary" data-ki="bildweg">${p.ohneBild ? 'Doch übernehmen' : 'Bild weglassen'}</button><p class="hint">${p.ohneBild ? 'Das Rezept wird ohne Bild gespeichert.' : 'Nur für euren privaten Gebrauch. Die Herkunft steht danach in den Notizen.'}</p></div>`) : ''}
+      ${S.bild ? gruppe(p.art === 'pdf' ? 'Bild aus dem PDF' : 'Bild der Webseite', `<div class="card webbild"><img src="${S.bild.url}" alt="Rezeptbild"${p.ohneBild ? ' class="aus"' : ''}><button class="secondary" data-ki="bildweg">${p.ohneBild ? 'Doch übernehmen' : 'Bild weglassen'}</button><p class="hint">${p.ohneBild ? 'Das Rezept wird ohne Bild gespeichert.' : p.art === 'pdf' ? 'Wird als Rezeptbild gespeichert. Das Original-PDF bleibt am Rezept.' : 'Nur für euren privaten Gebrauch. Die Herkunft steht danach in den Notizen.'}</p></div>`) : ''}
       ${gruppe('Zeiten', `<div class="card">${zeit('arbeit', 'Arbeitszeit')}${zeit('garen', 'Koch- oder Backzeit')}${zeit('ruhe', 'Ruhezeit')}${zeit('gesamt', 'Gesamt')}</div><p class="hint" style="margin:0">Die App zählt hier nichts zusammen, weil Zeiten auch gleichzeitig laufen können.</p>`)}
       ${gruppe('Nährwerte', naehrPruef(p))}</main>
       <div class="bottom">${S.weg ? `<span class="hint" style="color:var(--danger)">${p.art === 'foto' || !p.art ? 'Ergebnis und Fotos werden' : 'Das Ergebnis wird'} gelöscht. Zum Bestätigen noch einmal „Verwerfen“ tippen.</span>` : vorOffen(p) && !n ? '<span class="hint mitte">Offene Vorschläge werden nicht gespeichert.</span>' : ''}<div class="zufuss"><button class="secondary danger" data-ki="verwerfen"${S.speichert ? ' disabled' : ''}>Verwerfen</button><button class="primary" data-ki="uebernehmen"${S.speichert ? ' disabled' : ''}>${S.speichert ? 'Wird gespeichert …' : n ? `${n} Stelle${n > 1 ? 'n' : ''} klären` : 'Übernehmen'}</button></div></div></div>`;

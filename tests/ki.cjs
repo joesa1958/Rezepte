@@ -320,6 +320,24 @@ const T = {
     await page.getByRole('button', { name: 'Übernehmen', exact: true }).last().click(); await page.getByRole('heading', { name: 'Noch ein Rezept?' }).waitFor(); await gespeichert(page); await bild(page, '33-pdf-weiter'); await los(page); await pruef(page); assert.equal(d.ki[2].nur, 'Suppe'); assert.equal(d.ki[2].bilder.length, 2);
     await page.getByRole('button', { name: 'Übernehmen', exact: true }).last().click(); await page.locator('.rtitle').waitFor(); await gespeichert(page); const l = Object.values(doc(d).recipes).filter(y => y.id !== 'alt'); assert.deepEqual(l.map(r => r.name).sort(), ['Brot', 'Suppe']); assert.ok(l.every(r => r.pdf.includes(r.id))); assert.equal(await page.evaluate(() => KI.entwurf()), false); assert.equal(d.ki.length, 3); await ruhig(x);
   },
+  async 'PDF: Gerichtfoto wird Rezeptbild, weglassen geht, Logo und Scan zählen nicht'() {
+    for (const [art, weg] of [['foto', false], ['foto', true], ['logo'], ['scan']]) {
+      const x = await app(); const { page, d } = x; const p = new jsPDF({ unit: 'mm', format: 'a4' }), b = new Uint8Array(fs.readFileSync(JPG)); p.text('Eintopf', 20, 30); p.addImage(b, 'PNG', ...({ foto: [110, 20, 80, 60], logo: [90, 5, 20, 20], scan: [0, 0, 210, 297] })[art]);
+      await pdfRein(page, Buffer.from(p.output('arraybuffer'))); await page.locator('#ki-pdf').getByText('1 Seite').waitFor(); await los(page); await pruef(page); const g = page.getByText('Bild aus dem PDF'); assert.equal(await g.count(), art === 'foto' ? 1 : 0);
+      if (art !== 'foto') continue; assert.ok(await page.locator('.webbild img').evaluate(async i => { await i.decode(); return Math.abs(i.naturalWidth / i.naturalHeight - 4 / 3) < .03 && i.naturalWidth > 1000; }));
+      if (weg) await page.getByRole('button', { name: 'Bild weglassen' }).click(); else { await page.reload(); await page.evaluate(() => { location.hash = '#/ki'; }); await g.waitFor(); }
+      await klaeren(page); await page.getByRole('button', { name: 'Übernehmen', exact: true }).last().click(); await page.locator('.rtitle').waitFor(); await gespeichert(page); const r = Object.values(doc(d).recipes).find(y => y.id !== 'alt');
+      assert.ok(r.pdf); assert.equal(!!r.photo, !weg); if (!weg) assert.match(r.photo, /^\/rezepte-test\/.+\/foto-pdf\.jpg$/); assert.equal(d.ki.length, 1); assert.equal(d.ki[0].bilder.length, 1); await ruhig(x);
+    }
+  },
+  async 'Aus dem Gerätetest V75: Gesamtzeit kürzer als Kochzeit wird gefragt, „gestr. TL“ wird als Einheit erkannt'() {
+    const zt = (m, text) => ({ minuten: m, text, unsicher: false, grund: '', auswahl: [] }), rezept = { ...clon(PIE), name: 'Eintopf', sprache: null, vorschlaege: [], zeiten: { garen: zt(50, '50 min'), gesamt: zt(30, '30 min') }, zutaten: ['1 gestr. TL Salz', '2 gehäufte EL Mehl', '1 1/2 TL Zucker', '1 große Tomate'].map(text => ({ text, unsicher: false, grund: '', vorschlaege: [], stelle: null })) };
+    const x = await app({ antwort: [200, [{ phase: 'ki' }, { ergebnis: { rezept } }]] }); const { page, d } = x; await fotos(page); await los(page); await pruef(page);
+    assert.match(await page.innerText('.content'), /Passt nicht zusammen: Koch- oder Backzeit 50 Minuten, Gesamt aber nur 30 Minuten/); assert.doesNotMatch(await page.innerText('#p-vor'), /passen zusammen/);
+    await page.fill('#p-z-garen', '25'); await page.getByRole('button', { name: 'Übernehmen', exact: true }).last().waitFor(); await page.fill('#p-z-garen', '50'); await page.getByRole('button', { name: '1 Stelle klären' }).click(); await page.locator('.field.zweifel').getByRole('button', { name: 'Weglassen' }).click();
+    await page.getByRole('button', { name: 'Übernehmen', exact: true }).last().click(); await page.locator('.rtitle').waitFor(); await gespeichert(page); const r = Object.values(doc(d).recipes).find(y => y.id !== 'alt');
+    assert.deepEqual(r.ingredients, ['1 TL Salz (gestrichen)', '2 EL Mehl (gehäuft)', '1 1/2 TL Zucker', '1 große Tomate']); assert.equal(r.times.garen, 50); assert.ok(!r.times.gesamt && !r.times.orig?.gesamt); await ruhig(x);
+  },
   async 'PDF-Funktion lädt nicht: eigene Meldung, kein KI-Aufruf'() {
     const x = await app(); const { page, d } = x; await page.route('**/lib/pdf.min.mjs', r => r.fulfill({ status: 404, body: '' }));
     await pdfRein(page, pdf(['Brot'])); await page.getByText('PDF-Funktion konnte nicht geladen werden').waitFor(); await los(page); assert.deepEqual(d.ki, []);
