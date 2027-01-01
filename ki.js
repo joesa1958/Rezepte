@@ -631,6 +631,13 @@ const KI = (() => {
       if (S.wieder !== d.id) { S.wieder = d.id; render(); return; }
       S.wieder = null; commit({ t: 'setRecipe', id: d.id, patch: clone(r.ki.vorher) }, true); render(); toast('Der Stand vor der Prüfung ist wieder da');
     },
+    hinweise: d => { S.hinweis = S.hinweis === d.id ? null : d.id; S.hinweisWeg = false; S.wieder = null; document.activeElement?.blur(); render(); },
+    hinweisWeg: d => {
+      const k = view.recipes[d.id]?.ki, l = k?.liste || []; if (!l[+d.i]) return;
+      if (l.length === 1 && k.vorher && !S.hinweisWeg) { S.hinweisWeg = true; render(); return; }
+      const liste = l.filter((x, i) => i !== +d.i); S.hinweisWeg = false; if (!liste.length) S.hinweis = null;
+      commit({ t: 'setRecipe', id: d.id, patch: { ki: { ...clone(k), liste, ...(liste.length ? {} : { aus: 1 }) } } }, true); document.activeElement?.blur(); render(); toast('Hinweis gelöscht');
+    },
     starten, abbrechen, zurueck, auswahlEnde,
     pdfwahl: d => { S.wahl = +d.i; render(); },
     anders: d => { const k = S.kat; S.fehler = null; if (d.zu !== 'web') { const n = S.name; leeren(); S.name = n; S.kat = k; } newSrc = d.zu; location.hash = '#/neu' + (k ? '/' + encodeURIComponent(k) : ''); if (d.zu === 'web') setTimeout(() => $('#n-text')?.focus(), 80); },
@@ -666,6 +673,7 @@ const KI = (() => {
   };
   document.addEventListener('click', e => { const b = e.target.closest('[data-ki]'); if (b && A[b.dataset.ki]) A[b.dataset.ki](b.dataset); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') zu(); });
+  window.addEventListener('hashchange', () => { S.hinweis = S.wieder = null; S.hinweisWeg = false; }); // läuft vor dem Zeichnen in app.js
   document.addEventListener('input', e => {
     const t = e.target, p = S.p; if (t.dataset.kis && S.pdf) { S.pdf[t.dataset.kis] = /^\d+$/.test(t.value.trim()) ? +t.value : 0; return; } if (!p || !inKi()) return;
     if (t.dataset.kif) { p[t.dataset.kif] = t.value; if (t.dataset.kif === 'menge') p.menge = t.value.trim(); }
@@ -686,6 +694,12 @@ const KI = (() => {
   document.addEventListener('change', e => {
     const t = e.target, p = S.p;
     if (t.id === 'n-foto') { if (t.files?.length) { neuMerken(); fotosDazu(t.files); } return; }
+    if (t.dataset.kihinweis) {
+      const k = clone(view.recipes[t.dataset.id]?.ki || null), x = k?.liste?.[+t.dataset.kihinweis], v = t.value.trim(); if (!x) return;
+      if (!v) { t.value = x.t; return; } // leer gilt nicht als Löschen, dafür gibt es die Taste
+      if (v !== x.t) { x.t = v; x.g = 1; commit({ t: 'setRecipe', id: t.dataset.id, patch: { ki: k } }, true); }
+      return;
+    }
     if (t.id === 'n-file') { if (an() && t.files?.[0] && !belegt()) pdfWaehlen(t.files[0]); return; }
     if (!p || !inKi()) return;
     const zahl = v => { const x = parseFloat(v.replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')); return x >= 0 && x < 100000 ? x : null; };
@@ -783,8 +797,14 @@ const KI = (() => {
       <div class="bottom">${S.weg ? '<span class="hint" style="color:var(--danger)">Alle Vorschläge gehen verloren. Zum Bestätigen noch einmal „Abbrechen“ tippen.</span>' : vorOffen(p) ? '<span class="hint mitte">Offene Vorschläge werden nicht gespeichert.</span>' : ''}<div class="zufuss"><button class="secondary" data-ki="verwerfen">Abbrechen</button><button class="primary" data-ki="uebernehmen">${n ? `${n} Änderung${n > 1 ? 'en' : ''} speichern` : 'Schließen'}</button></div></div></div>`;
   }
   /* Am gespeicherten Rezept: Knopf zum Prüfen und was früher ergänzt wurde */
+  const FELDWORT = { serves: 'Menge', yieldUnit: 'Menge', ingredients: 'Zutaten', steps: 'Zubereitung', times: 'Zeiten', nutrition: 'Nährwerte' };
   const amRezept = r => {
-    const k = r.ki, liste = k?.liste?.length || k?.vorher ? gruppe('Mit KI ergänzt', `<div class="card kierg">${k.liste.map(x => `<div><b>${esc(x.t)}</b><small>${VART[x.h] || ''}${x.g ? ', von dir geändert' : ''}${x.vor ? ', vorher: ' + esc(x.vor) : ''}</small></div>`).join('')}${k.vorher ? `${S.wieder === r.id ? '<span class="hint" style="color:var(--danger)">Auch spätere Änderungen an diesen Stellen gehen dabei verloren. Zum Bestätigen noch einmal tippen.</span>' : ''}<button class="textbtn" data-ki="wieder" data-id="${esc(r.id)}">${S.wieder === r.id ? 'Ja, zurückholen' : 'Stand vor der Prüfung zurückholen'}</button>` : ''}</div>`) : '';
+    const k = r.ki, l = k?.liste || [], edit = S.hinweis === r.id && l.length > 0, aus = k?.aus && !l.length;
+    const zeile = (x, i) => edit
+      ? `<div class="hinwzeile"><textarea rows="3" data-kihinweis="${i}" data-id="${esc(r.id)}" aria-label="Hinweis ${i + 1}">${esc(x.t)}</textarea><button class="textbtn" data-ki="hinweisWeg" data-id="${esc(r.id)}" data-i="${i}" style="color:var(--danger)">${S.hinweisWeg ? 'Wirklich löschen' : 'Löschen'}</button>${S.hinweisWeg ? '<span class="hint" style="color:var(--danger)">Damit verschwindet auch „Stand vor der Prüfung zurückholen“.</span>' : ''}</div>`
+      : `<div><span>${esc(x.t)}</span><small>${VART[x.h] || ''}${x.g ? ', von dir geändert' : ''}${x.vor ? ', vorher: ' + esc(x.vor) : ''}</small></div>`;
+    const zurueck = k?.vorher && !edit ? `${S.wieder === r.id ? `<span class="hint" style="color:var(--danger)">Zurückgesetzt: ${[...new Set(Object.keys(k.vorher).map(f => FELDWORT[f]).filter(Boolean))].join(', ')}. Was du seitdem daran geändert hast, geht verloren. Zum Bestätigen noch einmal tippen.</span>` : ''}<button class="textbtn" data-ki="wieder" data-id="${esc(r.id)}">${S.wieder === r.id ? 'Ja, zurückholen' : 'Stand vor der Prüfung zurückholen'}</button>` : '';
+    const liste = (l.length || k?.vorher) && !aus ? gruppe('Mit KI ergänzt', `<div class="card kierg">${l.length && k.am && !edit ? `<small>Stand ${fmtDate(k.am)}. Es gilt immer das Rezept oben.</small>` : ''}${l.map(zeile).join('')}${l.length ? `<button class="textbtn" data-ki="hinweise" data-id="${esc(r.id)}">${edit ? 'Fertig' : 'Hinweise ändern oder löschen'}</button>` : ''}${zurueck}</div>`) : '';
     return liste + (pruefbar(r) ? gruppe('Rezept prüfen', `<div class="card kiprf"><button class="secondary" data-ki="pruefen" data-id="${esc(r.id)}">Mit KI prüfen und ergänzen</button><p class="hint">Das Rezept geht dafür an Anthropic, ohne Fotos und ohne deine Notizen. Geändert wird nur, was du danach übernimmst.</p></div>`) : '');
   };
   function vPruef() {

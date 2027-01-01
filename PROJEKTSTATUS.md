@@ -52,6 +52,12 @@ Nur Backofen, Zeit und Thermomix werden eigens angezeigt. Die bisherige automati
 
 Mit Playwright und Chromium prüft `python tests/schritte.py` beide Ansichten. Eine lokale Rezeptdatei als optionales Argument ermöglicht zusätzlich die Prüfung aller gespeicherten Schritte ohne Dropbox-Zugriff.
 
+## V78 · Hinweise „Mit KI ergänzt“ (2. Januar 2027)
+
+- Hinweise stehen in normaler, kleinerer Schrift mit Datum und „Es gilt immer das Rezept oben“.
+- „Hinweise ändern oder löschen“ steht direkt in der Karte. Geänderte Hinweise bekommen `g: 1`. Sind alle gelöscht, steht `ki.aus: 1` und die Karte fehlt; `ki.vorher` bleibt in den Daten.
+- „Stand vor der Prüfung zurückholen“ nennt vor dem Bestätigen, was zurückgesetzt wird.
+
 ## V75 · Webseiten und PDF mit KI auslesen (1.1.2027)
 
 - „Neues Rezept“, „Webseite“: Internetadresse einfügen, „Mit KI auslesen“. Der KI-Dienst ruft die Seite ab, Rezeptdaten der Seite haben Vorrang. Quelle ist immer die Internetadresse. Das Rezeptbild steht in der Prüfansicht und lässt sich weglassen, die Herkunft kommt in die Notizen.
