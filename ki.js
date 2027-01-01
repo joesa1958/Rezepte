@@ -236,8 +236,12 @@ const KI = (() => {
   const dp = (t, kopf) => kopf && !/:\s*$/.test(t) ? t + ':' : t;
   /* „1 gestr. TL Salz“ wird „1 TL Salz (gestrichen)“: So erkennen App und GutEssen die Einheit. Nichts geht verloren. */
   const loeffel = t => t.replace(/^((?:\D{0,12}\s)?[\d½¼¾⅓⅔⅛][\d\s.,/½¼¾⅓⅔⅛–-]*)\s*(gestr|geh)(?:\.|ichene[rn]?|äufte[rn]?)\s*(EL|TL|Esslöffel|Teelöffel)\s+(.+)$/i, (_, q, art, u, n) => `${q.trim()} ${/^(EL|ess)/i.test(u) ? 'EL' : 'TL'} ${n} (${/^gestr/i.test(art) ? 'gestrichen' : 'gehäuft'})`);
+  /* „1 stick (113 g) Butter“ wird „113 g Butter (1 stick)“: metrische Angabe der Vorlage nach vorn, wie bei den umgerechneten Mengen */
+  let fremd; const FREMD = () => fremd ||= new RegExp(`^(${NUM}(?:\\s*[-–]\\s*${NUM})?\\s*(?:cups?|sticks?|fl\\.? ?oz|oz|ounces?|lbs?|pounds?|pints?|quarts?))\\.?\\s*(?:\\(\\s*|/\\s*)((?:etwa |ca\\.? ?)?\\d+(?:[.,]\\d+)?\\s?(?:g|kg|ml|l))\\b\\s*\\)?\\s*(\\S.*)$`, 'i');
+  const zoll = t => /\d\s?cm\b/.test(t) ? t : t.replace(/(\d+(?:[.,]\d+)?(?:\s*[x×]\s*\d+(?:[.,]\d+)?){0,2})[\s-]*(?:Zoll|inch(?:es)?)\b/gi, (x, m) => `${x}, etwa ${m.replace(/\d+(?:[.,]\d+)?/g, z => Math.round(z.replace(',', '.') * 2.54))} cm`);
+  const zutatText = t => zoll(loeffel(t).replace(FREMD(), '$2 $3 ($1)'));
   function uebertragen(r) {
-    r = { ...r, zutaten: r.zutaten.map(z => ({ ...z, text: loeffel(z.text), vorschlaege: (z.vorschlaege || []).map(loeffel) })), vorschlaege: r.vorschlaege && r.vorschlaege.map(v => /^zutat/.test(v.stelle) && v.text ? { ...v, text: loeffel(v.text) } : v) };
+    r = { ...r, zutaten: r.zutaten.map(z => ({ ...z, text: zutatText(z.text), vorschlaege: (z.vorschlaege || []).map(zutatText) })), schritte: r.schritte.map(z => ({ ...z, text: zoll(z.text), vorschlaege: (z.vorschlaege || []).map(zoll) })), vorschlaege: r.vorschlaege && r.vorschlaege.map(v => !v.text ? v : /^zutat/.test(v.stelle) ? { ...v, text: zutatText(v.text) } : v.stelle === 'schritt' ? { ...v, text: zoll(v.text) } : v) };
     const zeile = (z, i) => ({ t: dp(z.text, z.kopf), alt: dp(z.text, z.kopf), nr: i + 1, grund: z.unsicher ? z.grund || 'Schlecht lesbar' : '', wahl: (z.vorschlaege || []).map(v => dp(v, z.kopf)).filter((v, j, a) => a.indexOf(v) === j), stelle: z.stelle || null });
     const roh = [r.menge, r.einheit].filter(Boolean).join(' '), eh = r.einheit ? (EINHEIT.find(([re]) => re.test(r.einheit)) || [])[1] : 'Personen', zahl = /^\d{1,2}$/.test(r.menge || '') && +r.menge > 0;
     const passt = zahl && !!eh;

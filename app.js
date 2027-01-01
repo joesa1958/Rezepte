@@ -779,7 +779,7 @@ const KEINE_ZUTAT = new Set(['fur', 'zum', 'etwa', 'ca', 'stuck', 'pris', 'teig'
 const SAMMEL = {
   gewurz: /gewurz|thymian|rosmarin|petersili|dill|beifu|salbei|oregano|knoblauch|korner|salz|pfeff|zimt|nelk|wacholder|lorbeer|piment|kardamom|muskat|anis|koriand|kummel|cumin|paprika|chili|curry|majoran|vanill|ingw|macis|senfkorn|pfefferkorn|cayenn/,
   kraut: /thymian|rosmarin|petersili|dill|schnittlauch|majoran|beifu|basilikum|salbei|oregano|kerbel|estragon|minz/,
-  gemus: /suppengrun|zwiebel|karott|mohr|sellerie|lauch|porree|knoblauch|paprika|zucchini|auberg|petersilienwurz|pastinak|tomat|schalott/,
+  gemus: /suppengrun|zwiebel|karott|mohr|sellerie|lauch|porree|knoblauch|paprika|zucchini|auberg|petersilienwurz|pastinak|tomat|schalott|kartoff/,
   frucht: /frucht|apfel|birn|orang|quitt|mandarin|pflaum|aprikos|pfirsich|kirsch|beer|zitron/,
   obst: /frucht|apfel|birn|orang|quitt|mandarin|pflaum|aprikos|pfirsich|kirsch|beer/,
   mehl: /mehl|griess|grieß/,
@@ -898,7 +898,7 @@ function runOf(id) {
 /* ---------- Ansichten ---------- */
 function route() {
   const h = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
-  if (h[0] === 'kategorie' && cat(h[1])) return { v: h[2] === 'bearbeiten' ? 'catEdit' : 'cat', id: h[1] };
+  if (h[0] === 'kategorie' && (cat(h[1]) || !h[1])) return { v: h[1] && h[2] === 'bearbeiten' ? 'catEdit' : 'cat', id: h[1] || '' }; // leer = „Ohne Kategorie“
   if (h[0] === 'rezept' && view.recipes[h[1]]) return { v: h[2] === 'bearbeiten' ? 'edit' : h[2] === 'kochen' ? 'cook' : 'recipe', id: h[1] };
   if (h[0] === 'kategorien') return { v: 'cats' };
   if (h[0] === 'neu') return { v: 'new', id: h[1] || '' };
