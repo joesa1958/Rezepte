@@ -52,7 +52,7 @@ Nur Backofen, Zeit und Thermomix werden eigens angezeigt. Die bisherige automati
 
 Mit Playwright und Chromium prüft `python tests/schritte.py` beide Ansichten. Eine lokale Rezeptdatei als optionales Argument ermöglicht zusätzlich die Prüfung aller gespeicherten Schritte ohne Dropbox-Zugriff.
 
-## V75 · Webseiten und PDF mit KI auslesen (Testversion, noch nicht freigegeben)
+## V75 · Webseiten und PDF mit KI auslesen (1.1.2027)
 
 - „Neues Rezept“, „Webseite“: Internetadresse einfügen, „Mit KI auslesen“. Der KI-Dienst ruft die Seite ab, Rezeptdaten der Seite haben Vorrang. Quelle ist immer die Internetadresse. Das Rezeptbild steht in der Prüfansicht und lässt sich weglassen, die Herkunft kommt in die Notizen.
 - Gesperrte Seiten und Bezahlschranken werden gemeldet und nie umgangen. Dann bietet die App PDF, Text oder Foto an.
