@@ -9,7 +9,7 @@ const ECHT_PATH = '/rezepte.json';
 const DATA_PATH = TEST ? '/rezepte-test.json' : ECHT_PATH;
 const PHOTO_DIR = TEST ? '/rezepte-test' : '/rezepte';
 const LS = 'rezepte.';
-const APP_VERSION = 78;
+const APP_VERSION = 79;
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -1576,7 +1576,7 @@ function vNew(catId) {
             <span class="hint" style="padding:0">In Cookidoo beim Rezept auf Teilen › Kopieren, dann hier einfügen. Den Namen übernimmt die App, wenn das Feld oben leer ist.</span></div>
           <div class="field src-pdf"><label class="secondary filebtn">${I.doc} <span id="n-filename">PDF auswählen</span><input type="file" accept="application/pdf,.pdf" id="n-file" hidden></label>
             <label class="chk"><input type="checkbox" id="n-raw"> Nur ablegen, nicht auslesen (z. B. Kursunterlagen)</label></div>
-          ${(l => ki ? l.reverse() : l)([`<div class="field src-web">${ki ? '<label for="n-text">Ohne KI: kopierter Rezepttext</label>' : ''}<textarea id="n-text" rows="${ki ? 3 : 6}" placeholder="Auf der Webseite das Rezept markieren, kopieren und hier einfügen"></textarea></div>`,
+          ${(l => ki ? l.reverse() : l)([`<div class="field src-web">${ki ? '<label for="n-text">Oder: kopierter Rezepttext</label>' : ''}<textarea id="n-text" rows="${ki ? 3 : 6}" placeholder="Auf der Webseite das Rezept markieren, kopieren und hier einfügen">${ki ? esc(KI.text()) : ''}</textarea></div>`,
             `<div class="field src-web"><label for="n-link">${ki ? 'Internetadresse des Rezepts' : 'Link zur Seite (wenn vorhanden)'}</label><input id="n-link" type="url" placeholder="https://…" autocapitalize="off" autocomplete="off" value="${ki ? esc(KI.link()) : ''}"></div>`]).join('')}
           ${KI.neuHtml()}
         </div></section>

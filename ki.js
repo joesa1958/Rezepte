@@ -1,14 +1,14 @@
-/* KI-Import für Fotos, Handschrift, PDF-Dateien und Webseiten. Wird vor app.js geladen und nutzt dessen Hilfen erst beim Aufruf.
+/* KI-Import für Fotos, Handschrift, PDF-Dateien, Webseiten und kopierten Text, auf Wunsch gleich angepasst. Wird vor app.js geladen und nutzt dessen Hilfen erst beim Aufruf.
    Ohne eingeschalteten KI-Import ändert sich an der App nichts. Fotos, PDF-Seiten und Adressen gehen nur nach „Mit KI auslesen“ hinaus. */
 'use strict';
 const KI = (() => {
   const DIENST = 'https://rezepte-ki.blue-poetry-1592.workers.dev';
   const GUTHABEN = 'https://platform.claude.com/spending/billing', CLOUDFLARE = 'https://dash.cloudflare.com/?to=/:account/workers/services/view/rezepte-ki/production/settings';
-  const MAX_FOTOS = 4, STILLE = 90000, MAX_SEITEN = 12, MAX_PDF = 30 * 1024 * 1024;
+  const MAX_FOTOS = 4, STILLE = 90000, MAX_SEITEN = 12, MAX_PDF = 30 * 1024 * 1024, MAX_WUNSCH = 1000;
   const WERTE = [['kcal', 'Energie', 'kcal'], ['e', 'Eiweiß', 'g'], ['f', 'Fett', 'g'], ['kh', 'Kohlenhydrate', 'g'], ['z', 'davon Zucker', 'g'], ['b', 'Ballaststoffe', 'g'], ['s', 'Salz', 'g'], ['w', 'Wasser', 'g']];
   const HERKUNFT = { o: 'aus der Vorlage', b: 'berechnet', s: 'geschätzt', h: 'von Hand' };
   const ZEITEN = ['arbeit', 'garen', 'ruhe', 'gesamt'];
-  const S = { art: 'foto', link: '', pdf: null, pdfFehler: '', auswahl: null, wahl: 0, bild: null, fotos: [], name: '', kat: '', lauf: null, fehler: null, p: null, orig: true, ort: null, weg: false, del: null, speichert: false, stand: null, standAt: 0, laedt: false, neuerCode: '', zeigCode: false, codeWeg: false, nullen: '', pruefId: null };
+  const S = { art: 'foto', link: '', text: '', wunsch: '', pdf: null, pdfFehler: '', auswahl: null, wahl: 0, bild: null, fotos: [], name: '', kat: '', lauf: null, fehler: null, p: null, orig: true, ort: null, weg: false, del: null, speichert: false, stand: null, standAt: 0, laedt: false, neuerCode: '', zeigCode: false, codeWeg: false, nullen: '', pruefId: null };
 
   /* ---------- Einstellungen dieses Geräts ---------- */
   const an = () => lsGet('kiAn', false) === true;
@@ -27,7 +27,7 @@ const KI = (() => {
   addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && S.p && !S.speichert) sichern().catch(() => {}); });
   async function sichern() {
     clearTimeout(merkUhr);
-    await db('readwrite', s => s.put({ p: S.p && clone(S.p), fotos: S.fotos.map(f => f.daten), auswahl: S.auswahl, bild: S.bild && { typ: S.bild.typ, daten: S.bild.daten } }, 'entwurf'));
+    await db('readwrite', s => s.put({ p: S.p && clone(S.p), fotos: S.fotos.map(f => f.daten), auswahl: S.auswahl, wunsch: S.wunsch, bild: S.bild && { typ: S.bild.typ, daten: S.bild.daten } }, 'entwurf'));
   }
   // Das PDF ist groß und ändert sich nicht: eigener Eintrag, damit nicht jeder Tastendruck es neu schreibt
   const pdfSichern = () => db('readwrite', s => s.put({ name: S.pdf.name, daten: S.pdf.daten, seiten: S.pdf.seiten, von: S.pdf.von, bis: S.pdf.bis }, 'pdf'));
@@ -37,10 +37,10 @@ const KI = (() => {
   const bildAus = b => { const roh = atob(b.daten), u = new Uint8Array(roh.length); for (let i = 0; i < roh.length; i++) u[i] = roh.charCodeAt(i); return { ...b, url: URL.createObjectURL(new Blob([u], { type: b.typ })) }; };
   const foto = daten => ({ daten, url: URL.createObjectURL(new Blob([daten], { type: 'image/jpeg' })) });
   async function laden() {
-    try { const e = await db('readonly', s => s.get('entwurf')); if (e && (e.p || e.auswahl) && !belegt()) { const pdf = await db('readonly', s => s.get('pdf')); if (belegt()) return; S.p = e.p; S.fotos = (e.fotos || []).map(foto); S.auswahl = pdf && e.auswahl || null; S.pdf = pdf || null; S.bild = e.bild ? bildAus(e.bild) : null; if (S.p?.art) S.art = S.p.art; else if (S.auswahl) S.art = 'pdf'; } } catch (e) {}
+    try { const e = await db('readonly', s => s.get('entwurf')); if (e && (e.p || e.auswahl) && !belegt()) { const pdf = await db('readonly', s => s.get('pdf')); if (belegt()) return; S.p = e.p; S.fotos = (e.fotos || []).map(foto); S.auswahl = pdf && e.auswahl || null; S.wunsch = e.wunsch || ''; S.pdf = pdf || null; S.bild = e.bild ? bildAus(e.bild) : null; if (S.p?.art) S.art = S.p.art; else if (S.auswahl) S.art = 'pdf'; } } catch (e) {}
   }
   const bildWeg = () => { if (S.bild) URL.revokeObjectURL(S.bild.url); S.bild = null; };
-  function leeren() { S.fotos.forEach(f => URL.revokeObjectURL(f.url)); bildWeg(); pdfZu(); Object.assign(S, { art: 'foto', link: '', pdf: null, pdfFehler: '', auswahl: null, wahl: 0, bild: null, fotos: [], name: '', kat: '', p: null, fehler: null, ort: null, weg: false, del: null, orig: true, pruefId: null }); }
+  function leeren() { S.fotos.forEach(f => URL.revokeObjectURL(f.url)); bildWeg(); pdfZu(); Object.assign(S, { art: 'foto', link: '', text: '', wunsch: '', pdf: null, pdfFehler: '', auswahl: null, wahl: 0, bild: null, fotos: [], name: '', kat: '', p: null, fehler: null, ort: null, weg: false, del: null, orig: true, pruefId: null }); }
   async function allesWeg() { S.lauf?.stop.abort(); S.lauf = null; leeren(); S.stand = null; S.neuerCode = ''; lsDel('kiSaldo'); lsDel('kiCode'); lsDel('kiAn'); await entwurfWeg(); }
 
   /* ---------- Fotos ---------- */
@@ -136,8 +136,8 @@ const KI = (() => {
   const seitenname = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
 
   /* ---------- Auftrag ---------- */
-  const SCHRITTE = { foto: ['Fotos vorbereiten', 'Sicher senden', 'Lesen und auf Lücken prüfen'], pdf: ['PDF-Seiten vorbereiten', 'Sicher senden', 'Lesen und auf Lücken prüfen'], link: ['Adresse vorbereiten', 'Webseite abrufen', 'Lesen und auf Lücken prüfen'] };
-  function neuMerken() { const n = $('#n-name'), k = $('#n-cat'); if (n) S.name = n.value.trim(); if (k) S.kat = k.value; }
+  const SCHRITTE = { foto: ['Fotos vorbereiten', 'Sicher senden', 'Lesen und auf Lücken prüfen'], pdf: ['PDF-Seiten vorbereiten', 'Sicher senden', 'Lesen und auf Lücken prüfen'], link: ['Adresse vorbereiten', 'Webseite abrufen', 'Lesen und auf Lücken prüfen'], text: ['Text vorbereiten', 'Sicher senden', 'Lesen und auf Lücken prüfen'] };
+  function neuMerken() { const n = $('#n-name'), k = $('#n-cat'), w = $('#n-wunsch'); if (w) S.wunsch = w.value; if (n) S.name = n.value.trim(); if (k) S.kat = k.value; }
   /* Gespeichertes Rezept prüfen: hinaus gehen nur diese Angaben, keine Fotos und keine Notizen */
   const pruefDaten = r => {
     const l = a => (a || []).map(t => String(t).trim()).filter(Boolean), z = r.times || {}, n = r.nutrition || {}, W = Object.fromEntries(WERTE.map(([k, lab, u]) => [k, [lab, u]]));
@@ -158,11 +158,11 @@ const KI = (() => {
     const alt = S.pruefId ? view.recipes[S.pruefId] : null;
     if (S.pruefId && !alt) { S.pruefId = null; location.hash = '#/'; return; }
     if (!alt) {
-      if (route().v === 'new') { neuMerken(); S.art = { pdf: 'pdf', web: 'link' }[newSrc] || 'foto'; }
+      if (route().v === 'new') { neuMerken(); S.art = { pdf: 'pdf', web: 'link' }[newSrc] || 'foto'; if (S.art === 'link') { S.text = ($('#n-text')?.value || '').trim(); if (S.text) { S.art = 'text'; S.link = adresse($('#n-link')?.value); } } }
       if (S.art === 'foto' && !S.fotos.length) { toast('Bitte zuerst ein Foto wählen'); return; }
       if (S.art === 'link') {
         const e = $('#n-link'); if (e) S.link = adresse(e.value);
-        if (!S.link) { toast('Bitte zuerst die Internetadresse einfügen'); e?.focus(); return; }
+        if (!S.link) { toast('Bitte zuerst die Internetadresse oder den Rezepttext einfügen'); e?.focus(); return; }
         if (istCookidoo(S.link)) { toast('Cookidoo-Rezepte bitte oben über „Cookidoo“ anlegen'); return; }
       }
       if (S.art === 'pdf') {
@@ -172,6 +172,7 @@ const KI = (() => {
         if (bis - von >= MAX_SEITEN) { toast(`Bitte höchstens ${MAX_SEITEN} Seiten auf einmal`); return; }
       }
     }
+    const wunsch = alt ? '' : S.wunsch.trim().slice(0, MAX_WUNSCH); // geht im selben Auftrag mit
     const nur = !alt && S.art === 'pdf' && S.auswahl ? S.auswahl[S.wahl] : null; // eines von mehreren Rezepten im PDF
     S.fehler = null;
     const ende = f => { S.fehler = f; };
@@ -185,12 +186,13 @@ const KI = (() => {
       let seiten = null, was;
       if (alt) was = { modus: 'gespeichert', rezept: pruefDaten(alt) };
       else if (S.art === 'link') was = { modus: 'import', link: S.link };
+      else if (S.art === 'text') was = { modus: 'import', text: S.text };
       else if (S.art === 'pdf') {
         try { seiten = await pdfSeiten(S.pdf.von + (nur ? nur.von - 1 : 0), nur ? S.pdf.von + nur.bis - 1 : S.pdf.bis, () => lauf.abbruch); } catch (e) { antwort = { fehler: 'pdf_seite' }; throw e; }
         if (!seiten) return;
         was = { modus: 'import', art: 'pdf', bilder: seiten.bilder.map(base64), ...(seiten.text ? { text: seiten.text } : {}), ...(nur ? { nur: nur.name } : {}) };
       } else was = { modus: 'import', bilder: S.fotos.map(f => base64(f.daten)) };
-      const body = JSON.stringify({ id: crypto.randomUUID(), ...was });
+      const body = JSON.stringify({ id: crypto.randomUUID(), ...was, ...(wunsch ? { wuensche: wunsch } : {}) });
       lauf.seiten = seiten?.bilder; lauf.bild = seiten?.bild;
       const vorher = alt && stand(alt);
       if (alt) lauf.stand = vorher;
@@ -216,6 +218,7 @@ const KI = (() => {
     } else if (!alt && rez && (rez.zutaten?.length || rez.schritte?.length)) {
       if (lauf.seiten) { S.fotos.forEach(f => URL.revokeObjectURL(f.url)); S.fotos = lauf.seiten.map(foto); }
       S.p = uebertragen(rez); S.p.art = S.art;
+      if (S.art === 'text') { S.p.text = S.text; if (S.link) S.p.quelle = S.link; }
       if (S.art === 'link') { S.p.quelle = adresse(antwort.ergebnis.adresse) || S.link; if (antwort.ergebnis.bild) try { S.bild = bildAus(antwort.ergebnis.bild); } catch (e) { S.bild = null; } }
       if (S.art === 'pdf') { bildWeg(); if (lauf.bild) S.bild = bildAus(lauf.bild); if (nur) { S.p.ausPdf = S.wahl; if (!S.p.name) S.p.name = nur.name; } await pdfSichern().catch(() => {}); }
       S.orig = true; S.ort = null; S.weg = false; S.del = null;
@@ -229,7 +232,7 @@ const KI = (() => {
     toast(l.schritt ? 'Abgebrochen. Der Auftrag kann trotzdem etwas gekostet haben.' : 'Abgebrochen. Es wurde nichts gesendet.');
   }
   const zeige = () => { if (inKi()) { render(); window.scrollTo(0, 0); } else location.hash = '#/ki'; };
-  const zurueck = () => { S.fehler = null; if (S.pruefId) { const id = S.pruefId; S.pruefId = null; location.hash = '#/rezept/' + encodeURIComponent(id); return; } if (S.auswahl) { zeige(); return; } newSrc = { pdf: 'pdf', link: 'web' }[S.art] || 'foto'; location.hash = '#/neu' + (S.kat ? '/' + encodeURIComponent(S.kat) : ''); };
+  const zurueck = () => { S.fehler = null; if (S.pruefId) { const id = S.pruefId; S.pruefId = null; location.hash = '#/rezept/' + encodeURIComponent(id); return; } if (S.auswahl) { zeige(); return; } newSrc = { pdf: 'pdf', link: 'web', text: 'web' }[S.art] || 'foto'; location.hash = '#/neu' + (S.kat ? '/' + encodeURIComponent(S.kat) : ''); };
 
   /* ---------- Ergebnis in die Prüfansicht übertragen ---------- */
   const EINHEIT = [[/^pers|^leute|^esser/i, 'Personen'], [/^portion/i, 'Portionen'], [/^st(ü|ue)ck|^stk/i, 'Stück'], [/^brötchen/i, 'Brötchen'], [/^brote?$/i, 'Brote'], [/^kuchen$/i, 'Kuchen'], [/^bleche?$/i, 'Bleche'], [/^gl(a|ä)s(er)?$/i, 'Gläser'], [/^flaschen?$/i, 'Flaschen']];
@@ -242,12 +245,12 @@ const KI = (() => {
   const zutatText = t => zoll(loeffel(t).replace(FREMD(), '$2 $3 ($1)'));
   function uebertragen(r) {
     r = { ...r, zutaten: r.zutaten.map(z => ({ ...z, text: zutatText(z.text), vorschlaege: (z.vorschlaege || []).map(zutatText) })), schritte: r.schritte.map(z => ({ ...z, text: zoll(z.text), vorschlaege: (z.vorschlaege || []).map(zoll) })), vorschlaege: r.vorschlaege && r.vorschlaege.map(v => !v.text ? v : /^zutat/.test(v.stelle) ? { ...v, text: zutatText(v.text) } : v.stelle === 'schritt' ? { ...v, text: zoll(v.text) } : v) };
-    const zeile = (z, i) => ({ t: dp(z.text, z.kopf), alt: dp(z.text, z.kopf), nr: i + 1, grund: z.unsicher ? z.grund || 'Schlecht lesbar' : '', wahl: (z.vorschlaege || []).map(v => dp(v, z.kopf)).filter((v, j, a) => a.indexOf(v) === j), stelle: z.stelle || null });
+    const zeile = (z, i) => ({ t: dp(z.text, z.kopf), alt: dp(z.text, z.kopf), nr: i + 1, grund: z.unsicher ? z.grund || 'Schlecht lesbar' : '', wahl: (z.vorschlaege || []).map(v => dp(v, z.kopf)).filter((v, j, a) => a.indexOf(v) === j), stelle: z.stelle || null, ...(z.angepasst ? { angepasst: true, vorher: z.vorher || '' } : {}) });
     const roh = [r.menge, r.einheit].filter(Boolean).join(' '), eh = r.einheit ? (EINHEIT.find(([re]) => re.test(r.einheit)) || [])[1] : 'Personen', zahl = /^\d{1,2}$/.test(r.menge || '') && +r.menge > 0;
     const passt = zahl && !!eh;
-    const zeiten = Object.fromEntries(ZEITEN.map(a => { const z = (r.zeiten || {})[a]; return [a, z ? { min: z.minuten, vorlage: z.text, orig: !z.unsicher, grund: z.unsicher ? z.grund || 'Bitte prüfen' : '', wahl: z.auswahl || [] } : { min: null, vorlage: '', orig: false, grund: '', wahl: [] }]; }));
+    const zeiten = Object.fromEntries(ZEITEN.map(a => { const z = (r.zeiten || {})[a]; return [a, z ? { min: z.minuten, vorlage: z.text, orig: !z.unsicher && !z.angepasst, ...(z.angepasst ? { angepasst: true } : {}), grund: z.unsicher ? z.grund || 'Bitte prüfen' : '', wahl: z.auswahl || [] } : { min: null, vorlage: '', orig: false, grund: '', wahl: [] }]; }));
     return { id: uid(), sprache: r.sprache || '', name: S.name || r.name || '', kat: S.kat, menge: passt ? r.menge : '', einheit: eh || 'Personen', mengeVorlage: passt ? '' : roh, quelle: r.quelle || '', zeiten,
-      notizen: [...(r.hinweise || []), ...(roh && !passt ? ['Menge laut Vorlage: ' + roh] : [])].join('\n'), zutaten: r.zutaten.map(zeile), schritte: r.schritte.map(zeile), nw: r.naehrwerte || null, vor: r.vorschlaege ? vorAus(r.vorschlaege) : null, st: {}, hand: { g100: {}, portion: {} }, hoch: [] };
+      notizen: [...(r.hinweise || []), ...(roh && !passt ? ['Menge laut Vorlage: ' + roh] : [])].join('\n'), zutaten: r.zutaten.map(zeile), schritte: r.schritte.map(zeile), nw: r.naehrwerte || null, vor: r.vorschlaege ? vorAus(r.vorschlaege) : null, ...(r.wuensche ? { wuensche: r.wuensche, entfallen: r.entfallen || [], mengeVorher: r.mengeVorher || '' } : {}), st: {}, hand: { g100: {}, portion: {} }, hoch: [] };
   }
   const ZEITWORT = { arbeit: 'Arbeitszeit', garen: 'Koch- oder Backzeit', ruhe: 'Ruhezeit' };
   const vorAus = l => (l || []).map((v, i) => ({ ...v, id: 'v' + i, st: '' }));
@@ -408,6 +411,8 @@ const KI = (() => {
   }
   /** Was übernommen wurde, mit Herkunft: steht später klein beim Rezept */
   const protokoll = p => alleVor(p).filter(v => v.st === 'ja' && (v.stelle === 'nw' || (v.stelle === 'zeit' ? p.zeiten[v.zeitart].min === v.minuten : v.stelle === 'menge' ? p.menge + ' ' + p.einheit === v.text : (v.stelle === 'schritt' ? p.schritte : p.zutaten).some(x => x.vid === v.id && x.t.trim())))).map(v => ({ t: v.stelle === 'schritt' ? 'Schritt ' + v.zeile + ' geändert' : v.stelle === 'zeit' ? `${ZEITWORT[v.zeitart]}: ${v.minuten} Minuten` : v.stelle === 'nw' ? v.text : v.stelle === 'menge' ? 'Menge: ' + v.text : (p.zutaten.find(x => x.vid === v.id)?.t || v.text).trim(), h: v.herkunft, ...(vonDir(p, v) ? { g: 1 } : {}), ...(v.bisher ? { vor: v.bisher } : {}) }));
+  /** Umgesetzte Wünsche: nur der Wunsch selbst, keine Rezeptangaben, die später veralten */
+  const wunschListe = p => (p.wuensche || []).filter(w => w.status !== 'nicht').map(w => ({ t: 'Wunsch: ' + w.wunsch + (w.status === 'teilweise' ? ' (nur teilweise umgesetzt)' : ''), h: 'wunsch' }));
   const vonDir = (p, v) => v.g || (v.stelle !== 'nw' && v.stelle !== 'zeit' && (v.orig || v.text).trim() !== (v.stelle.startsWith('zutat') ? p.zutaten.find(x => x.vid === v.id)?.t || '' : v.text).trim());
   const komma = x => String(x).replace('.', ',');
   const portWort = e => 'je ' + (MENGE1[e] || e || 'Portion').replace(/^Person$/, 'Portion');
@@ -415,6 +420,7 @@ const KI = (() => {
   const lueckenHtml = e => e.luecken.length ? `<div class="kiluecken"><p>Keine berechneten Werte, solange bei ${e.luecken.length === 1 ? 'dieser Zutat' : 'diesen Zutaten'} das Gewicht fehlt:</p>${e.luecken.map(l => `<div class="kiluecke"><span>${esc(l.name)}</span>${l.frage ? `<input inputmode="decimal" data-kig="${l.i}" placeholder="Gramm" aria-label="Gewicht von ${esc(l.name)} in Gramm">` : ''}<button class="textbtn small" data-ki="egal" data-i="${l.i}">Nicht mitrechnen</button></div>`).join('')}</div>` : '';
   const hinweisNw = (p, e) => {
     const n = p.nw, x = [];
+    if (n?.originalWeg) x.push('Die Nährwerte der Vorlage gelten nach deinen Wünschen nicht mehr. Hier zählt nur, was jetzt in den Zutaten steht.');
     if (n?.original.some(o => o.unsicher)) x.push('Nicht eindeutig in der Vorlage: ' + n.original.filter(o => o.unsicher).map(o => '„' + o.text + '“').join(', ') + '.');
     if (n && salzOffen(p) && !e.je.g100.s) x.push('Salz bleibt leer, weil die Menge nicht genau angegeben ist.');
     if (Object.values(e.je).some(b => b.s?.ca)) x.push('Salz ist nur geschätzt, weil keine genaue Menge dasteht.');
@@ -523,7 +529,7 @@ const KI = (() => {
     if (menge) r.yieldUnit = p.einheit;
     if (Object.keys(times).length > 1) r.times = times;
     if (nutrition) { r.nutrition = nutrition; if (nutrition.port) r.nutritionBasis = { ingredients, serves: menge }; const b = basisAus(p, nutrition); if (b) r.nwBasis = b; }
-    const pl = p.vor ? protokoll(p) : []; if (pl.length) r.ki = { am: heute(), liste: pl };
+    const pl = [...wunschListe(p), ...(p.vor ? protokoll(p) : [])]; if (pl.length) r.ki = { am: heute(), liste: pl };
     return r;
   }
   const heute = () => new Date().toLocaleDateString('sv-SE');
@@ -640,7 +646,7 @@ const KI = (() => {
     },
     starten, abbrechen, zurueck, auswahlEnde,
     pdfwahl: d => { S.wahl = +d.i; render(); },
-    anders: d => { const k = S.kat; S.fehler = null; if (d.zu !== 'web') { const n = S.name; leeren(); S.name = n; S.kat = k; } newSrc = d.zu; location.hash = '#/neu' + (k ? '/' + encodeURIComponent(k) : ''); if (d.zu === 'web') setTimeout(() => $('#n-text')?.focus(), 80); },
+    anders: d => { const k = S.kat; S.fehler = null; if (d.zu !== 'web') { const n = S.name, w = S.wunsch; leeren(); S.name = n; S.kat = k; S.wunsch = w; } newSrc = d.zu; location.hash = '#/neu' + (k ? '/' + encodeURIComponent(k) : ''); if (d.zu === 'web') setTimeout(() => $('#n-text')?.focus(), 80); },
     bildweg: () => { S.p.ohneBild = !S.p.ohneBild; render(); merken(); }, uebernehmen, verwerfen, zu,
     selbst: () => { leeren(); newSrc = 'selbst'; location.hash = '#/neu'; },
     einst: () => { S.fehler = null; location.hash = '#/einstellungen'; },
@@ -675,7 +681,7 @@ const KI = (() => {
   document.addEventListener('keydown', e => { if (e.key === 'Escape') zu(); });
   window.addEventListener('hashchange', () => { S.hinweis = S.wieder = null; S.hinweisWeg = false; }); // läuft vor dem Zeichnen in app.js
   document.addEventListener('input', e => {
-    const t = e.target, p = S.p; if (t.dataset.kis && S.pdf) { S.pdf[t.dataset.kis] = /^\d+$/.test(t.value.trim()) ? +t.value : 0; return; } if (!p || !inKi()) return;
+    const t = e.target, p = S.p; if (t.id === 'n-wunsch') { S.wunsch = t.value; return; } if (t.dataset.kis && S.pdf) { S.pdf[t.dataset.kis] = /^\d+$/.test(t.value.trim()) ? +t.value : 0; return; } if (!p || !inKi()) return;
     if (t.dataset.kif) { p[t.dataset.kif] = t.value; if (t.dataset.kif === 'menge') p.menge = t.value.trim(); }
     else if (t.dataset.kiz) {
       const x = p[t.dataset.kiz][+t.dataset.i]; x.t = t.value;
@@ -747,6 +753,7 @@ const KI = (() => {
   // Wo die Meldung für Fotos nicht passt: [Satz 1, Satz 2, Knöpfe]
   const ANDERE = {
     link: { offline: [, 'Deine Adresse bleibt eingetragen.'], kein_rezept: ['Auf dieser Seite waren keine Zutaten oder Schritte zu finden.', ANDERS, WEGE], ki_ablehnung: [, 'Das passiert selten. ' + ANDERS, WEGE], rezept_zu_lang: ['Das Rezept ist zu lang für einen Auftrag.', ANDERS, WEGE] },
+    text: { offline: [, 'Dein Text bleibt eingetragen.'], kein_rezept: ['In diesem Text waren keine Zutaten oder Schritte zu finden.', 'Bitte prüfen, ob das ganze Rezept kopiert ist.', [['zurueck', 'Text ändern'], ['selbst', 'Selbst eintippen']]], rezept_zu_lang: ['Der Text ist zu lang für einen Auftrag.', 'Bitte nur das Rezept selbst einfügen, ohne den Rest der Seite.', [['zurueck', 'Text ändern']]] },
     pdf: { offline: [, 'Dein PDF bleibt ausgewählt.'], kein_rezept: ['In diesem PDF waren keine Zutaten oder Schritte zu lesen.', 'Bitte prüfen, ob es die richtigen Seiten sind.', [['zurueck', 'PDF ändern'], ['selbst', 'Selbst eintippen']]], rezept_zu_lang: [, 'Bitte weniger Seiten auf einmal auslesen.', [['zurueck', 'Seiten ändern']]], bild: ['Mindestens eine Seite konnte nicht verarbeitet werden. Es wurde nichts an die KI gesendet.', 'Du kannst die Seiten auch fotografieren.', [['zurueck', 'PDF ändern'], ['foto', 'Foto aufnehmen']]] }
   };
   const GLEICH = { link_ungueltig: 'seite_nicht_erreichbar', seite_zu_gross: 'seite_ohne_text', zu_viele_weiterleitungen: 'seite_nicht_erreichbar', offline_unterwegs: 'abbruch', ki_verbindung: 'abbruch', abgebrochen: 'abbruch', zu_langsam: 'abbruch', kein_ergebnis: 'stoerung', nicht_eingerichtet: 'einrichtung', einstellung_fehlt: 'einrichtung', herkunft: 'einrichtung', ki_schluessel: 'einrichtung', text_zu_lang: 'rezept_zu_lang', bildformat: 'bild', zu_gross: 'bild', zu_viele_bilder: 'bild' };
@@ -763,13 +770,19 @@ const KI = (() => {
     const l = S.auswahl, w = l[S.wahl], da = l.some(x => x.id);
     return `<div class="screen ki"><header class="top">${topBar('#/', 'Rezepte')}<h1>${da ? 'Noch ein Rezept?' : 'Welches Rezept?'}</h1></header><main class="content"><p class="hint" style="margin:0">In „${esc(clean1(S.pdf.name))}“ ${l.length === 1 ? 'steht dieses Rezept' : `stehen ${l.length} Rezepte`}. ${l.length === 1 ? '' : 'Du kannst sie nacheinander übernehmen.'}</p>
       <div class="card" role="radiogroup" aria-label="Rezept wählen">${l.map((x, i) => x.id ? `<div class="pdfwahl fertig"><i></i><span class="listtext"><span class="listname">${esc(x.name)}</span><span class="liststat">gespeichert</span></span></div>` : `<button class="pdfwahl" role="radio" aria-checked="${i === S.wahl}" data-ki="pdfwahl" data-i="${i}"><i></i><span class="listtext"><span class="listname">${esc(x.name)}</span><span class="liststat">Seite ${S.pdf.von + x.von - 1}${x.bis > x.von ? '–' + (S.pdf.von + x.bis - 1) : ''}</span></span></button>`).join('')}</div>
+      <div class="card">${wunschFeld('')}</div>
       <button class="primary bigbtn" data-ki="starten">Mit KI auslesen</button><p class="hint mitte" style="margin:4px 0 0">Die Seiten von „${esc(w.name)}“ gehen dafür an Anthropic. Gespeichert wird erst nach deiner Prüfung.</p>
       <button class="secondary" data-ki="auswahlEnde">${da ? 'Fertig' : 'Abbrechen'}</button></main></div>`;
   }
+  const wunschFeld = k => `<div class="field ${k}"><label for="n-wunsch">Zusätzliche Wünsche (optional)</label><textarea id="n-wunsch" rows="3" maxlength="${MAX_WUNSCH}" placeholder="z. B. rote statt gelbe Paprika, laktosefreier Feta, für zwei Personen">${esc(S.wunsch)}</textarea><span class="hint" style="padding:0">Mehrere Wünsche sind möglich. Sie gelten nur bei „Mit KI auslesen“.</span></div>`;
+  const WUNSCHWORT = { umgesetzt: 'Umgesetzt', teilweise: 'Nur teilweise', nicht: 'Nicht umgesetzt' };
+  /* Was aus den Wünschen wurde. Nicht Umgesetztes steht oben. */
+  const wunschHtml = p => !p.wuensche ? '' : gruppe('Deine Wünsche', `<div class="card wuensche">${['nicht', 'teilweise', 'umgesetzt'].flatMap(s => p.wuensche.filter(w => w.status === s)).map(w => `<div class="wunsch ${w.status}"><div class="vorkopf"><b>${esc(w.wunsch)}</b><span class="art">${WUNSCHWORT[w.status]}</span></div>${w.text ? `<p>${esc(w.text)}</p>` : ''}</div>`).join('')}${p.entfallen.length || p.mengeVorher ? `<div class="wunsch">${p.mengeVorher ? `<p>Menge in der Vorlage: ${esc(p.mengeVorher)}</p>` : ''}${p.entfallen.length ? `<p>Weggelassen: ${p.entfallen.map(esc).join('; ')}</p>` : ''}</div>` : ''}</div>`);
+  const wunschOffen = p => { const n = (p.wuensche || []).filter(w => w.status !== 'umgesetzt').length; return n ? `<span class="hint mitte">${n === 1 ? 'Ein Wunsch ist' : n + ' Wünsche sind'} nicht oder nur teilweise umgesetzt, siehe oben.</span>` : ''; };
   const vLauf = () => `<div class="screen ki"><main class="lauf"><h1>${S.lauf.schritt > 1 ? S.lauf.pruef ? 'KI prüft das Rezept' : 'KI liest das Rezept' : 'Wird vorbereitet'}</h1>
       <ol class="card">${(S.lauf.pruef ? ['Rezept vorbereiten', 'Sicher senden', 'Lücken und Widersprüche suchen'] : SCHRITTE[S.art]).map((x, i) => `<li class="${i < S.lauf.schritt ? 'fertig' : i === S.lauf.schritt ? 'jetzt' : ''}"><i></i><span>${x}</span></li>`).join('')}</ol>
       <p class="sub mitte" style="margin:0">Das dauert meist 20 bis 40 Sekunden.<br>Bitte die App so lange offen lassen.</p><button class="secondary" data-ki="abbrechen">Abbrechen</button></main></div>`;
-  const VART = { zubereitung: 'Aus der Zubereitung', berechnet: 'Berechnet', schaetzung: 'KI-Schätzung' };
+  const VART = { wunsch: 'Beim Import angepasst', zubereitung: 'Aus der Zubereitung', berechnet: 'Berechnet', schaetzung: 'KI-Schätzung' };
   function vorHtml(p) {
     if (!p.vor) return '';
     const l = alleVor(p), n = l.filter(v => !v.st).length; S.eig = eigene(p).map(v => v.id + v.grund).join();
@@ -811,21 +824,23 @@ const KI = (() => {
     if (S.p.gesp) return vPruefGesp();
     const p = S.p, n = offen(), d = (art, i) => `data-art="${art}" data-i="${i}"`;
     const zl = (x, art, i) => {
-      const feld = `<div class="zeile">${art === 'schritte' ? `<span class="stepn nr">${i + 1}</span>` : ''}<textarea rows="1" data-kiz="${art}" data-i="${i}" class="${art === 'zutaten' && /:\s*$/.test(x.t) ? 'zwischen' : ''}" aria-label="${art === 'schritte' ? 'Schritt' : 'Zutat'} ${i + 1}">${esc(x.t)}</textarea><button class="weg" data-ki="zeileweg" ${d(art, i)} aria-label="Zeile löschen">×</button></div>`;
+      const anp = x.angepasst ? `<div class="geprueft angepasst">${x.vorher ? 'Angepasst. Vorlage: ' + esc(x.vorher) : 'Neu durch deine Wünsche'}</div>` : '';
+      const feld = `<div class="zeile">${art === 'schritte' ? `<span class="stepn nr">${i + 1}</span>` : ''}<textarea rows="1" data-kiz="${art}" data-i="${i}" class="${art === 'zutaten' && /:\s*$/.test(x.t) ? 'zwischen' : ''}" aria-label="${art === 'schritte' ? 'Schritt' : 'Zutat'} ${i + 1}">${esc(x.t)}</textarea><button class="weg" data-ki="zeileweg" ${d(art, i)} aria-label="Zeile löschen">×</button></div>${anp}`;
       if (x.vid) return `<div>${feld}<div class="geprueft">${x.nr ? 'geändert' : 'ergänzt'} · ${VART[p.vor.find(v => v.id === x.vid)?.herkunft] || ''}</div></div>`;
-      if (!x.grund) return feld;
+      if (!x.grund) return anp ? `<div>${feld}</div>` : feld;
       if (x.ok) return `<div>${feld}<div class="geprueft">✓ von dir geprüft</div></div>`;
       return `<div class="zweifel" data-zweifel><p>${esc(x.grund)}</p>${feld}<div class="wahl">${x.wahl.length ? x.wahl.map((w, j) => `<button data-ki="waehle" ${d(art, i)} data-w="${j}">${esc(w)}</button>`).join('') : `<button class="ok" data-ki="stimmt" ${d(art, i)}>Stimmt so</button>`}${x.stelle && S.fotos[x.stelle.seite - 1] ? `<button class="zeig" data-ki="zeig" ${d(art, i)}>Im Original zeigen</button>` : ''}</div></div>`;
     };
     const zeit = (a, lab) => { const z = p.zeiten[a], u = unklar(z);
-      return `<div class="field${u ? ' zweifel' : ''}"${u ? ' data-zweifel' : ''}>${u ? `<p>${esc(z.grund)}</p>` : ''}<label for="p-z-${a}">${lab} (Minuten)</label><input id="p-z-${a}" class="leer" data-kit="${a}" inputmode="numeric" value="${z.min || ''}" placeholder="${z.orig && z.vorlage ? esc(z.vorlage) : 'nicht angegeben'}">${z.vorlage ? `<span class="hint" style="padding:0">In der Vorlage: ${esc(z.vorlage)}</span>` : ''}
+      return `<div class="field${u ? ' zweifel' : ''}"${u ? ' data-zweifel' : ''}>${u ? `<p>${esc(z.grund)}</p>` : ''}<label for="p-z-${a}">${lab} (Minuten)</label><input id="p-z-${a}" class="leer" data-kit="${a}" inputmode="numeric" value="${z.min || ''}" placeholder="${z.orig && z.vorlage ? esc(z.vorlage) : 'nicht angegeben'}">${z.vorlage ? `<span class="hint" style="padding:0">${z.angepasst ? 'An deine Wünsche angepasst' : 'In der Vorlage'}: ${esc(z.vorlage)}</span>` : ''}
         ${u ? `<div class="wahl">${z.wahl.map((w, j) => `<button data-ki="waehle" ${d('zeiten', a)} data-w="${j}">${esc(w.text)}</button>`).join('') || (z.min ? `<button class="ok" data-ki="stimmt" ${d('zeiten', a)}>Stimmt so</button>` : '')}<button class="zeig" data-ki="weglassen" ${d('zeiten', a)}>Weglassen</button></div>` : ''}</div>`; };
     const unter = (art, w) => `<div><button class="textbtn" data-ki="plus" data-art="${art}">+ ${w}</button>${S.del?.art === art ? '<button class="textbtn" data-ki="zurueckholen">Gelöschte Zeile zurückholen</button>' : ''}</div>`;
     return `<div class="screen ki kipruef"><header class="top"><div class="pruefkopf"><a class="iconbtn backbtn" href="#/" aria-label="Später weiter prüfen">${I.back}</a><h1>Bitte prüfen</h1><span class="sub">Noch nicht gespeichert</span></div>
       ${S.orig && S.fotos.length ? `<div class="vorlage" id="vorlage" tabindex="0" aria-label="Originalvorlage">${S.fotos.map((f, i) => `<div class="seite"><img src="${f.url}" alt="Originalseite ${i + 1}">${S.ort && S.ort.seite === i + 1 ? `<span class="marke" style="top:${S.ort.oben}%"></span>` : ''}</div>`).join('')}</div>` : ''}
-      ${p.art === 'link' ? `<div class="streifen"><a class="textbtn kilink" href="${esc(p.quelle && /^https?:/i.test(p.quelle) ? p.quelle : S.link || '#')}" target="_blank" rel="noopener">Originalseite öffnen</a></div>` : `<div class="streifen"><button class="textbtn" data-ki="orig">Original ${S.orig ? 'ausblenden' : 'einblenden'}</button><button class="textbtn" data-ki="gross">Groß ansehen</button></div>`}</header>
+      ${p.art === 'link' ? `<div class="streifen"><a class="textbtn kilink" href="${esc(p.quelle && /^https?:/i.test(p.quelle) ? p.quelle : S.link || '#')}" target="_blank" rel="noopener">Originalseite öffnen</a></div>` : p.art === 'text' ? `<details class="streifen quelltext"><summary class="textbtn">Kopierten Text ansehen</summary><div>${esc(p.text || '')}</div></details>` : `<div class="streifen"><button class="textbtn" data-ki="orig">Original ${S.orig ? 'ausblenden' : 'einblenden'}</button><button class="textbtn" data-ki="gross">Groß ansehen</button></div>`}</header>
       <main class="content">
       ${p.sprache ? `<p class="hint" id="p-sprache" style="margin:0">Übersetzt aus: ${esc(p.sprache)}. Bitte mit dem Original vergleichen. Umrechnungen in Klammern sind ungefähr.</p>` : ''}
+      ${wunschHtml(p)}
       <div id="p-vor">${vorHtml(p)}</div>
       ${gruppe('Zutaten', `<div class="card">${p.zutaten.map((x, i) => zl(x, 'zutaten', i)).join('')}</div>${unter('zutaten', 'Zutat')}`)}
       ${gruppe('Zubereitung', `<div class="card">${p.schritte.map((x, i) => zl(x, 'schritte', i)).join('')}</div>${unter('schritte', 'Schritt')}`)}
@@ -837,13 +852,13 @@ const KI = (() => {
       ${S.bild ? gruppe(p.art === 'pdf' ? 'Bild aus dem PDF' : 'Bild der Webseite', `<div class="card webbild"><img src="${S.bild.url}" alt="Rezeptbild"${p.ohneBild ? ' class="aus"' : ''}><button class="secondary" data-ki="bildweg">${p.ohneBild ? 'Doch übernehmen' : 'Bild weglassen'}</button><p class="hint">${p.ohneBild ? 'Das Rezept wird ohne Bild gespeichert.' : p.art === 'pdf' ? 'Wird als Rezeptbild gespeichert. Das Original-PDF bleibt am Rezept.' : 'Nur für euren privaten Gebrauch. Die Herkunft steht danach in den Notizen.'}</p></div>`) : ''}
       ${gruppe('Zeiten', `<div class="card">${zeit('arbeit', 'Arbeitszeit')}${zeit('garen', 'Koch- oder Backzeit')}${zeit('ruhe', 'Ruhezeit')}${zeit('gesamt', 'Gesamt')}</div><p class="hint" style="margin:0">Die App zählt hier nichts zusammen, weil Zeiten auch gleichzeitig laufen können.</p>`)}
       ${gruppe('Nährwerte', naehrPruef(p))}</main>
-      <div class="bottom">${S.weg ? `<span class="hint" style="color:var(--danger)">${p.art === 'foto' || !p.art ? 'Ergebnis und Fotos werden' : 'Das Ergebnis wird'} gelöscht. Zum Bestätigen noch einmal „Verwerfen“ tippen.</span>` : vorOffen(p) && !n ? '<span class="hint mitte">Offene Vorschläge werden nicht gespeichert.</span>' : ''}<div class="zufuss"><button class="secondary danger" data-ki="verwerfen"${S.speichert ? ' disabled' : ''}>Verwerfen</button><button class="primary" data-ki="uebernehmen"${S.speichert ? ' disabled' : ''}>${S.speichert ? 'Wird gespeichert …' : n ? `${n} Stelle${n > 1 ? 'n' : ''} klären` : 'Übernehmen'}</button></div></div></div>`;
+      <div class="bottom">${S.weg ? '' : wunschOffen(p)}${S.weg ? `<span class="hint" style="color:var(--danger)">${p.art === 'foto' || !p.art ? 'Ergebnis und Fotos werden' : 'Das Ergebnis wird'} gelöscht. Zum Bestätigen noch einmal „Verwerfen“ tippen.</span>` : vorOffen(p) && !n ? '<span class="hint mitte">Offene Vorschläge werden nicht gespeichert.</span>' : ''}<div class="zufuss"><button class="secondary danger" data-ki="verwerfen"${S.speichert ? ' disabled' : ''}>Verwerfen</button><button class="primary" data-ki="uebernehmen"${S.speichert ? ' disabled' : ''}>${S.speichert ? 'Wird gespeichert …' : n ? `${n} Stelle${n > 1 ? 'n' : ''} klären` : 'Übernehmen'}</button></div></div></div>`;
   }
   const ansicht = () => S.lauf ? vLauf() : S.p ? vPruef() : S.fehler ? vFehler() : S.auswahl ? vAuswahl() : `<div class="screen ki"><header class="top">${topBar('#/', 'Rezepte')}<h1>Nichts zu prüfen</h1></header><main class="content"><a class="primary" href="#/neu">Neues Rezept</a></main></div>`;
   const karte = () => S.auswahl && !S.p && !S.lauf ? `<a class="card kikarte" href="#/ki">${I.doc}<span class="listtext"><span class="listname">${esc(clean1(S.pdf.name))}</span><span class="liststat">${(n => n === 1 ? 'Noch 1 Rezept' : `Noch ${n} Rezepte`)(S.auswahl.filter(x => !x.id).length)} im PDF</span></span><span class="chev">${I.chev}</span></a>` : S.p || S.lauf ? `<a class="card kikarte" href="#/ki">${I.camera}<span class="listtext"><span class="listname">${S.lauf ? S.lauf.pruef ? 'KI prüft gerade ein Rezept' : 'KI liest gerade ein Rezept' : esc(S.p.name || 'Ausgelesenes Rezept')}</span><span class="liststat">${S.lauf ? 'Bitte die App offen lassen' : S.p.gesp ? 'Vorschläge der KI ansehen, noch nichts geändert' : 'noch nicht geprüft und nicht gespeichert'}</span></span><span class="chev">${I.chev}</span></a>` : '';
   const neuHtml = () => !an() ? '' : `${belegt() ? '' : `<div class="field src-pdf" id="ki-pdf" aria-live="polite">${pdfInfo()}</div>`}<div class="field src-foto">${belegt() ? '<span class="hint" style="padding:0">Bitte zuerst das ausgelesene Rezept prüfen.</span>' : `${S.fotos.length ? `<div class="fotos">${S.fotos.map((f, i) => `<div><img src="${f.url}" alt="Foto ${i + 1}"><button data-ki="fotoweg" data-i="${i}" aria-label="Foto ${i + 1} entfernen"><span>×</span></button></div>`).join('')}</div>` : ''}
-      ${S.fotos.length < MAX_FOTOS ? `<label class="secondary filebtn">${I.camera} ${S.fotos.length ? 'Weitere Seite' : 'Foto aufnehmen oder wählen'}<input type="file" accept="image/*" multiple id="n-foto" hidden></label>` : ''}<span class="hint" style="padding:0">Bis zu ${MAX_FOTOS} Seiten eines Rezepts. Gerade und ohne Schatten fotografieren.</span>`}</div>`;
-  const neuKnopf = () => !an() ? '' : `<div class="kistart">${belegt() ? karte() : `<button class="primary bigbtn" data-ki="starten">Mit KI auslesen</button><p class="hint mitte" style="margin:4px 0 0"><span class="src-foto">${S.fotos.length > 1 ? 'Die Fotos gehen' : 'Das Foto geht'}</span><span class="src-pdf">Die Seiten des PDF gehen</span><span class="src-web">Der Text der Webseite geht</span> dafür an Anthropic. Gespeichert wird erst nach deiner Prüfung.</p>`}</div>`;
+      ${S.fotos.length < MAX_FOTOS ? `<label class="secondary filebtn">${I.camera} ${S.fotos.length ? 'Weitere Seite' : 'Foto aufnehmen oder wählen'}<input type="file" accept="image/*" multiple id="n-foto" hidden></label>` : ''}<span class="hint" style="padding:0">Bis zu ${MAX_FOTOS} Seiten eines Rezepts. Gerade und ohne Schatten fotografieren.</span>`}</div>${belegt() ? '' : wunschFeld('src-foto src-pdf src-web')}`;
+  const neuKnopf = () => !an() ? '' : `<div class="kistart">${belegt() ? karte() : `<button class="primary bigbtn" data-ki="starten">Mit KI auslesen</button><p class="hint mitte" style="margin:4px 0 0"><span class="src-foto">${S.fotos.length > 1 ? 'Die Fotos gehen' : 'Das Foto geht'}</span><span class="src-pdf">Die Seiten des PDF gehen</span><span class="src-web">Der Text geht</span> dafür an Anthropic. Gespeichert wird erst nach deiner Prüfung.</p>`}</div>`;
   const originale = r => (r.originals || []).length ? `<section class="group"><div class="grouphead"><span class="grouptitle">Original</span></div><div class="card"><button class="row kirow" data-ki="original" data-id="${esc(r.id)}">${I.camera}<span class="listtext"><span class="listname">Originalfoto${r.originals.length > 1 ? 's' : ''} ansehen</span><span class="liststat">${r.originals.length > 1 ? r.originals.length + ' Seiten, ' : ''}beim Rezept gespeichert</span></span><span class="chev">${I.chev}</span></button></div></section>` : '';
 
   /* ---------- Einstellungen ---------- */
@@ -933,5 +948,5 @@ function zustand() {
       + (an() && c && !neu ? gruppe('Kosten', `${zustand()}<div class="card">${link(CLOUDFLARE, 'Kostengrenze bei Cloudflare ändern')}<div class="para" style="overflow-wrap:anywhere">In Cloudflare den Worker <b>rezepte-ki</b> wählen. Unter <b>Settings → Runtime variables and secrets → Production</b> bei <b>GESAMTLIMIT_USD</b> auf den Stift tippen. Betrag in US-Dollar ohne $-Zeichen eingeben, z. B. 15.50, und mit <b>Deploy</b> bestätigen. Fehlt der Eintrag, über „Add variable“ als Text anlegen.</div>${link(GUTHABEN, 'Guthaben bei Anthropic ansehen')}</div>${kiSaldoFeld(S.stand)}<p class="hint" style="margin:0">${S.stand?.seit ? `Erfasst seit ${S.stand.seit.split('-').map(Number).reverse().join('.')}. ` : ''}Den aktuellen Kontostand siehst du bei Anthropic.</p>`) : '');
   }
   const beschaeftigt = () => !!S.lauf || S.speichert || (route().v === 'new' && (S.fotos.length > 0 || !!S.pdf));
-  return { WERTE, HERKUNFT, an, name: () => S.fotos.length || S.link || S.pdf ? S.name : '', link: () => S.link, entwurf: () => !!(S.p || S.auswahl), adresse, pdfDatei: () => S.pdf?.daten ? new File([S.pdf.daten], S.pdf.name, { type: 'application/pdf' }) : null, laden, allesWeg, nachziehen, amRezept, ansicht, karte, neuHtml, neuKnopf, originale, einstellungen, beschaeftigt, laeuft: () => !!S.lauf, verlassen: () => { S.wieder = null; S.codeWeg = false; if (S.nullen === 'frage') S.nullen = ''; S.neuerCode = ''; S.weg = false; zu(); }, rechne, uebertragen, rezeptAus };
+  return { WERTE, HERKUNFT, an, name: () => S.fotos.length || S.link || S.text || S.pdf ? S.name : '', link: () => S.link, text: () => S.text, entwurf: () => !!(S.p || S.auswahl), adresse, pdfDatei: () => S.pdf?.daten ? new File([S.pdf.daten], S.pdf.name, { type: 'application/pdf' }) : null, laden, allesWeg, nachziehen, amRezept, ansicht, karte, neuHtml, neuKnopf, originale, einstellungen, beschaeftigt, laeuft: () => !!S.lauf, verlassen: () => { if (!['new', 'ki', 'settings'].includes(route().v) && !belegt()) S.wunsch = ''; S.wieder = null; S.codeWeg = false; if (S.nullen === 'frage') S.nullen = ''; S.neuerCode = ''; S.weg = false; zu(); }, rechne, uebertragen, rezeptAus };
 })();

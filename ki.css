@@ -132,3 +132,11 @@ button.kirow { font: inherit; width: 100%; text-align: left; border: 0; backgrou
 .vgl thead th { font-size: 14px; }
 .vgl td:last-child { font-weight: 600; }
 .kinull { padding: 0 8px; border-top: 1px solid var(--line2); }
+
+/* Zusätzliche Wünsche */
+.wuensche { padding: 0; } .wunsch { padding: 12px 14px; border-top: 1px solid var(--line2); } .wunsch:first-child { border-top: 0; }
+.wunsch p { margin: 4px 0 0; font-size: 15px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
+.wunsch .art { background: #DCEFE6; color: #1F5640; } .wunsch.teilweise .art { background: #FFE3B0; color: #5C3D00; } .wunsch.nicht .art { background: #F8D9D3; color: #7A1F10; }
+.wunsch.nicht { background: #FFF4F1; } .wunsch.nicht p { color: var(--ink); }
+.geprueft.angepasst { overflow-wrap: anywhere; }
+.quelltext { display: block; } .quelltext summary { display: inline-block; list-style: none; cursor: pointer; } .quelltext > div { max-height: 30vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; padding: 4px 16px 10px; }

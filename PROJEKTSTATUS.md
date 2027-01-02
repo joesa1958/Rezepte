@@ -52,6 +52,18 @@ Nur Backofen, Zeit und Thermomix werden eigens angezeigt. Die bisherige automati
 
 Mit Playwright und Chromium prüft `python tests/schritte.py` beide Ansichten. Eine lokale Rezeptdatei als optionales Argument ermöglicht zusätzlich die Prüfung aller gespeicherten Schritte ohne Dropbox-Zugriff.
 
+## V79 · KI-Import mit zusätzlichen Wünschen (2. Januar 2027)
+
+- Feld „Zusätzliche Wünsche (optional)“ bei Internetadresse, kopiertem Text, PDF, Foto und Handschrift, höchstens 1.000 Zeichen. Bei mehreren Rezepten im PDF auch in der Auswahl.
+- Neu: Kopierter Text lässt sich mit KI auslesen. Steht Text im Feld, gilt er statt der Adresse, die Adresse wird Quelle. „Ohne KI anlegen“ bleibt wie bisher.
+- Die Wünsche gehen im selben Auftrag mit (`wuensche`), kein weiterer KI-Aufruf. Ohne Wünsche ist die Anfrage an die KI zeichengleich mit V78.
+- Die Prüfansicht zeigt je Wunsch „Umgesetzt“, „Nur teilweise“ oder „Nicht umgesetzt“, an jeder geänderten Zeile den Text der Vorlage und was weggelassen wurde.
+- Ohne KI geprüft: Steht eine ersetzte Zutat noch in einem Schritt oder blieb eine Menge beim Umrechnen stehen, muss die Zeile vor dem Speichern geklärt werden.
+- Nährwertangaben der Vorlage gelten nach einer Anpassung nicht mehr, alle acht Werte werden aus den neuen Zutaten gerechnet.
+- Es entsteht immer genau ein Rezept. Weitere Alternativen nennt die KI nur als „nicht berechnet“ (Vorbereitung auf Rezeptvarianten).
+- Gespeichert wird nur zusätzlich `ki.liste` mit `{t: 'Wunsch: …', h: 'wunsch'}`. Keine neuen Felder, vorhandene Rezepte bleiben unberührt.
+- Braucht den KI-Dienst mit dem Feld `wuensche`.
+
 ## V78 · Hinweise „Mit KI ergänzt“ (2. Januar 2027)
 
 - Hinweise stehen in normaler, kleinerer Schrift mit Datum und „Es gilt immer das Rezept oben“.
