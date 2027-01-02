@@ -6,7 +6,7 @@ root=Path(__file__).resolve().parents[1]
 with sync_playwright() as pw:
  b=pw.chromium.launch(executable_path=os.getenv('CHROMIUM') or None)
  p=b.new_page(viewport={'width':390,'height':844})
- p.route('**/*',lambda r:r.fulfill(body='<meta charset=utf-8><div id="app"></div><div id="toast"></div><script src="/ki.js"></script><script src="/app.js"></script>',content_type='text/html') if r.request.url=='http://localhost/' else r.fulfill(path=root/r.request.url.split('/')[-1]) if r.request.url in ('http://localhost/app.js','http://localhost/ki.js') else r.abort())
+ p.route('**/*',lambda r:r.fulfill(body='<meta charset=utf-8><div id="app"></div><div id="toast"></div><script src="/ki.js"></script><script src="/varianten.js"></script><script src="/app.js"></script>',content_type='text/html') if r.request.url=='http://localhost/' else r.fulfill(path=root/r.request.url.split('/')[-1]) if r.request.url in ('http://localhost/app.js','http://localhost/ki.js','http://localhost/varianten.js') else r.abort())
  p.goto('http://localhost/')
  result=p.evaluate("""doc=>{
    const cases=[

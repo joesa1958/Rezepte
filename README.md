@@ -44,6 +44,11 @@ Ohne Dropbox-Verbindung zeigt die Seite nur „Verbindung zur Dropbox herstellen
   - `nutrition.g100` und `nutrition.port` zusätzlich mit `z` (Zucker), `s` (Salz), `w` (Wasser). `nutrition.src.g100/port`: Herkunft je Wert, `o` Original, `b` berechnet, `s` geschätzt, `h` von Hand
   - `nutrition.sg: 1`: Salz ist nur geschätzt, weil im Rezept keine genaue Menge steht. Anzeige „~ 1,5 g“. Gespeichert wird immer die reine Zahl, damit GutEssen `nutrition.port` weiter lesen kann
   - `times.ohneSumme`: Zeiten nicht zusammenzählen. `times.orig`: Wortlaut der Vorlage je Zeit
+- Ab V80, Rezeptvarianten (`varianten.js`), freiwillig. Rezepte ohne Varianten bleiben unverändert:
+  - `varianten`: `[{id:'a', name, ingredients, steps?, times?, nutrition?, nutritionBasis?, nwBasis?}]`. `ingredients` enthält nur die eigenen Zutaten, die gemeinsamen stehen einmal in `recipe.ingredients`. `steps`/`times` nur, wenn sie abweichen, dann vollständig. Jede Variante gilt zusammen mit den gemeinsamen Zutaten für die ganze Menge `serves`.
+  - Mit Varianten sind `nutrition`, `nutritionBasis` und `nwBasis` am Rezept selbst `null`, die Werte stehen je Variante. `vorVarianten` hebt den Stand davor auf.
+  - Abgeleitete Einträge `<id>~<vid>` mit `varVon` und `varF`: beim Hochladen erzeugt, damit GutEssen jede Variante als fertiges Rezept lesen kann („Name – Var. A – …“). GutKochen entfernt sie beim Laden. Nie von Hand ändern. Nährwerte stehen dort nur, wenn sie genau zu Zutaten und Menge passen.
+  - Einkaufsliste: schreibt `/einkauf-eingang/gutkochen-<id>.txt`, GutEinkaufen holt die Zeilen dort ab.
 - KI-Import: `ki.js`. Zugangscode und Schalter liegen nur auf dem Gerät (`rezepte.kiCode`, `rezepte.kiAn`), nie in `rezepte.json` und nie im Export.
 - Nur zurückschreiben, wenn die Datei seit dem Lesen unverändert ist.
 

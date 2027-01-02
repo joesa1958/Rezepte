@@ -140,3 +140,6 @@ button.kirow { font: inherit; width: 100%; text-align: left; border: 0; backgrou
 .wunsch.nicht { background: #FFF4F1; } .wunsch.nicht p { color: var(--ink); }
 .geprueft.angepasst { overflow-wrap: anywhere; }
 .quelltext { display: block; } .quelltext summary { display: inline-block; list-style: none; cursor: pointer; } .quelltext > div { max-height: 30vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; padding: 4px 16px 10px; }
+/* Varianten beim Import */
+.kivar { display: flex; flex-direction: column; gap: 8px; border-left: 3px solid var(--accent); padding-left: 10px; margin-top: 10px; }
+.kivar > .textbtn { align-self: flex-start; }

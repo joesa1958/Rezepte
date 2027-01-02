@@ -52,6 +52,15 @@ Nur Backofen, Zeit und Thermomix werden eigens angezeigt. Die bisherige automati
 
 Mit Playwright und Chromium prüft `python tests/schritte.py` beide Ansichten. Eine lokale Rezeptdatei als optionales Argument ermöglicht zusätzlich die Prüfung aller gespeicherten Schritte ohne Dropbox-Zugriff.
 
+## V80 · Rezeptvarianten (2. Januar 2027, noch nicht freigegeben)
+
+- Ein Rezept kann Varianten haben (Var. A, Var. B …, frei benannt) mit eigenen Zutaten und Mengen, auf Wunsch eigener Zubereitung und eigenen Zeiten. Datenformat im README.
+- Alle acht Nährwerte je Variante. Geänderte Zutaten, Mengen und Portionen werden ohne KI nachgerechnet, wenn die Grundwerte bekannt sind. Sonst gelten die Werte als überholt und gehen nicht an GutEssen.
+- KI-Import: Varianten aus den Wünschen, in der Prüfansicht vor dem Speichern änderbar. Braucht den KI-Dienst zu V80 (Feld `varianten`). Der Dienst zuerst, dann die App.
+- GutEssen und GutEinkaufen brauchen keine Änderung.
+- Änderungen an verschiedenen Varianten auf zwei Geräten bleiben beide erhalten (`op.vars`).
+- Prüfung: `node tests/varianten.cjs`, mit `GUTESSEN`, `GUTEINKAUFEN`, `ALTE_APP` und `BESTAND` auch gegen den echten Code der anderen Apps.
+
 ## V79 · KI-Import mit zusätzlichen Wünschen (2. Januar 2027)
 
 - Feld „Zusätzliche Wünsche (optional)“ bei Internetadresse, kopiertem Text, PDF, Foto und Handschrift, höchstens 1.000 Zeichen. Bei mehreren Rezepten im PDF auch in der Auswahl.

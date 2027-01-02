@@ -147,6 +147,9 @@ const KI = (() => {
   };
   const stand = r => JSON.stringify([r.ingredients || [], r.steps || [], r.serves || null, r.yieldUnit || '', r.times || null, r.nutrition || null]);
   const pruefbar = r => an() && (r.ingredients || []).some(t => t.trim()) && (r.steps || []).some(t => t.trim());
+  /** „rezept~a“ meint eine Variante: Sie geht als vollständiges Rezept hinaus, zurück kommen nur Nährwerte für sie */
+  const rezVon = id => { const [rid, v] = String(id).split('~'), r = view.recipes[rid], x = v && r?.varianten?.find(y => y.id === v); return v ? x ? VAR.mit(r, x) : null : r; };
+  const rezAdr = id => '#/rezept/' + encodeURIComponent(String(id).split('~')[0]), ganzId = r => r.vid ? r.id + '~' + r.vid : r.id;
   async function pruefen(id) {
     if (S.lauf || S.speichert) return;
     if (belegt()) { toast(S.p ? 'Bitte zuerst das offene Rezept fertig prüfen' : 'Bitte zuerst die Rezepte aus dem PDF fertig übernehmen'); location.hash = '#/ki'; return; }
@@ -155,7 +158,7 @@ const KI = (() => {
   }
   async function starten() {
     if (S.lauf || S.p) return;
-    const alt = S.pruefId ? view.recipes[S.pruefId] : null;
+    const alt = S.pruefId ? rezVon(S.pruefId) : null;
     if (S.pruefId && !alt) { S.pruefId = null; location.hash = '#/'; return; }
     if (!alt) {
       if (route().v === 'new') { neuMerken(); S.art = { pdf: 'pdf', web: 'link' }[newSrc] || 'foto'; if (S.art === 'link') { S.text = ($('#n-text')?.value || '').trim(); if (S.text) { S.art = 'text'; S.link = adresse($('#n-link')?.value); } } }
@@ -192,7 +195,7 @@ const KI = (() => {
         if (!seiten) return;
         was = { modus: 'import', art: 'pdf', bilder: seiten.bilder.map(base64), ...(seiten.text ? { text: seiten.text } : {}), ...(nur ? { nur: nur.name } : {}) };
       } else was = { modus: 'import', bilder: S.fotos.map(f => base64(f.daten)) };
-      const body = JSON.stringify({ id: crypto.randomUUID(), ...was, ...(wunsch ? { wuensche: wunsch } : {}) });
+      const body = JSON.stringify({ id: crypto.randomUUID(), ...was, ...(wunsch ? { wuensche: wunsch, varianten: true } : {}) });
       lauf.seiten = seiten?.bilder; lauf.bild = seiten?.bild;
       const vorher = alt && stand(alt);
       if (alt) lauf.stand = vorher;
@@ -210,8 +213,8 @@ const KI = (() => {
     S.stand = null; // Verbrauch beim nächsten Öffnen der Einstellungen neu holen
     const rez = antwort?.ergebnis?.rezept, pr = antwort?.ergebnis?.pruefung;
     if (alt && pr) {
-      if (!view.recipes[alt.id] || stand(view.recipes[alt.id]) !== lauf.stand) S.fehler = { code: 'geaendert', kosten: true };
-      else { S.p = ausGespeichert(view.recipes[alt.id], pr, lauf.stand); S.orig = false; S.weg = false; S.pruefId = null; await sichern().catch(() => {}); }
+      const jetzt = rezVon(ganzId(alt)); if (!jetzt || stand(jetzt) !== lauf.stand) S.fehler = { code: 'geaendert', kosten: true };
+      else { S.p = jetzt.vid ? nurNaehr(jetzt, pr, lauf.stand) : ausGespeichert(jetzt, pr, lauf.stand); S.orig = false; S.weg = false; S.pruefId = null; await sichern().catch(() => {}); }
     } else if (!alt && antwort?.ergebnis?.auswahl?.length) {
       S.auswahl = antwort.ergebnis.auswahl; S.wahl = 0;
       try { await pdfSichern(); await sichern(); } catch (e) { toast('Die Auswahl konnte nicht zwischengespeichert werden. Bitte die App offen lassen.'); }
@@ -232,7 +235,7 @@ const KI = (() => {
     toast(l.schritt ? 'Abgebrochen. Der Auftrag kann trotzdem etwas gekostet haben.' : 'Abgebrochen. Es wurde nichts gesendet.');
   }
   const zeige = () => { if (inKi()) { render(); window.scrollTo(0, 0); } else location.hash = '#/ki'; };
-  const zurueck = () => { S.fehler = null; if (S.pruefId) { const id = S.pruefId; S.pruefId = null; location.hash = '#/rezept/' + encodeURIComponent(id); return; } if (S.auswahl) { zeige(); return; } newSrc = { pdf: 'pdf', link: 'web', text: 'web' }[S.art] || 'foto'; location.hash = '#/neu' + (S.kat ? '/' + encodeURIComponent(S.kat) : ''); };
+  const zurueck = () => { S.fehler = null; if (S.pruefId) { const id = S.pruefId; S.pruefId = null; location.hash = rezAdr(id); return; } if (S.auswahl) { zeige(); return; } newSrc = { pdf: 'pdf', link: 'web', text: 'web' }[S.art] || 'foto'; location.hash = '#/neu' + (S.kat ? '/' + encodeURIComponent(S.kat) : ''); };
 
   /* ---------- Ergebnis in die Prüfansicht übertragen ---------- */
   const EINHEIT = [[/^pers|^leute|^esser/i, 'Personen'], [/^portion/i, 'Portionen'], [/^st(ü|ue)ck|^stk/i, 'Stück'], [/^brötchen/i, 'Brötchen'], [/^brote?$/i, 'Brote'], [/^kuchen$/i, 'Kuchen'], [/^bleche?$/i, 'Bleche'], [/^gl(a|ä)s(er)?$/i, 'Gläser'], [/^flaschen?$/i, 'Flaschen']];
@@ -248,9 +251,11 @@ const KI = (() => {
     const zeile = (z, i) => ({ t: dp(z.text, z.kopf), alt: dp(z.text, z.kopf), nr: i + 1, grund: z.unsicher ? z.grund || 'Schlecht lesbar' : '', wahl: (z.vorschlaege || []).map(v => dp(v, z.kopf)).filter((v, j, a) => a.indexOf(v) === j), stelle: z.stelle || null, ...(z.angepasst ? { angepasst: true, vorher: z.vorher || '' } : {}) });
     const roh = [r.menge, r.einheit].filter(Boolean).join(' '), eh = r.einheit ? (EINHEIT.find(([re]) => re.test(r.einheit)) || [])[1] : 'Personen', zahl = /^\d{1,2}$/.test(r.menge || '') && +r.menge > 0;
     const passt = zahl && !!eh;
-    const zeiten = Object.fromEntries(ZEITEN.map(a => { const z = (r.zeiten || {})[a]; return [a, z ? { min: z.minuten, vorlage: z.text, orig: !z.unsicher && !z.angepasst, ...(z.angepasst ? { angepasst: true } : {}), grund: z.unsicher ? z.grund || 'Bitte prüfen' : '', wahl: z.auswahl || [] } : { min: null, vorlage: '', orig: false, grund: '', wahl: [] }]; }));
+    const zeitenAus = roh => Object.fromEntries(ZEITEN.map(a => { const z = (roh || {})[a]; return [a, z ? { min: z.minuten, vorlage: z.text, orig: !z.unsicher && !z.angepasst, ...(z.angepasst ? { angepasst: true } : {}), grund: z.unsicher ? z.grund || 'Bitte prüfen' : '', wahl: z.auswahl || [] } : { min: null, vorlage: '', orig: false, grund: '', wahl: [] }]; }));
+    const zeiten = zeitenAus(r.zeiten), va = (l, nr) => l.map((z, i) => [z, i]).filter(([z]) => (z.variante || 0) === nr).map(([z, i]) => zeile(z, i)), namen = (r.varianten || []).slice(0, 26);
+    const varianten = namen.map((name, i) => { const s = va(r.schritte, i + 1), z = r.variantenZeiten?.[i]; return { id: 'abcdefghijklmnopqrstuvwxyz'[i], name: String(name).replace(/^var(iante|\.)?\s*[a-z]\b\s*[:–-]*\s*/i, '').trim(), zutaten: va(r.zutaten, i + 1), schritte: s.length ? s : null, zeiten: z ? zeitenAus(z) : null }; });
     return { id: uid(), sprache: r.sprache || '', name: S.name || r.name || '', kat: S.kat, menge: passt ? r.menge : '', einheit: eh || 'Personen', mengeVorlage: passt ? '' : roh, quelle: r.quelle || '', zeiten,
-      notizen: [...(r.hinweise || []), ...(roh && !passt ? ['Menge laut Vorlage: ' + roh] : [])].join('\n'), zutaten: r.zutaten.map(zeile), schritte: r.schritte.map(zeile), nw: r.naehrwerte || null, vor: r.vorschlaege ? vorAus(r.vorschlaege) : null, ...(r.wuensche ? { wuensche: r.wuensche, entfallen: r.entfallen || [], mengeVorher: r.mengeVorher || '' } : {}), st: {}, hand: { g100: {}, portion: {} }, hoch: [] };
+      notizen: [...(r.hinweise || []), ...(roh && !passt ? ['Menge laut Vorlage: ' + roh] : [])].join('\n'), zutaten: va(r.zutaten, 0), schritte: va(r.schritte, 0), ...(varianten.length ? { varianten } : {}), nw: r.naehrwerte || null, vor: r.vorschlaege ? vorAus(r.vorschlaege) : null, ...(r.wuensche ? { wuensche: r.wuensche, entfallen: r.entfallen || [], mengeVorher: r.mengeVorher || '' } : {}), st: {}, hand: { g100: {}, portion: {} }, hoch: [] };
   }
   const ZEITWORT = { arbeit: 'Arbeitszeit', garen: 'Koch- oder Backzeit', ruhe: 'Ruhezeit' };
   const vorAus = l => (l || []).map((v, i) => ({ ...v, id: 'v' + i, st: '' }));
@@ -260,6 +265,12 @@ const KI = (() => {
     return { id: r.id, gesp: st, name: r.name || '', menge: r.serves ? String(r.serves) : '', einheit: r.yieldUnit || 'Personen', zutaten: zeilen(r.ingredients), schritte: zeilen(r.steps),
       zeiten: Object.fromEntries(ZEITEN.map(a => [a, { min: z[a] || null, vorlage: '', orig: false, grund: '', wahl: [] }])), nw: e.naehrwerte || null, altNw: r.nutrition ? clone(r.nutrition) : null, vor: vorAus(e.vorschlaege), st: {}, hand: { g100: {}, portion: {} }, hoch: [] };
   }
+  /** Variante: nur die Nährwerte, keine Vorschläge zu Zutaten und Schritten. Werte, die nicht mehr passen, zählen nicht als Bestand. */
+  function nurNaehr(m, e, st) {
+    const v = view.recipes[m.id].varianten.find(x => x.id === m.vid), p = ausGespeichert(m, { ...e, vorschlaege: [] }, st);
+    p.vid = m.vid; p.name = m.name + ' – ' + m.vlabel; if (!VAR.gilt(view.recipes[m.id], v)) p.altNw = null; else if (p.altNw) delete p.altNw.src;
+    p.st.nw = 'ja'; return p;
+  }
   const unklar = x => !!x.grund && !x.ok;
   /** Gesamtzeit der Vorlage kürzer als eine einzelne Zeit: nachfragen statt stillschweigend speichern. Kostet nichts. */
   function zeitenAbgleich(p) {
@@ -267,7 +278,13 @@ const KI = (() => {
     if (k === (g.konflikt || '')) return;
     Object.assign(g, k ? { konflikt: k, ok: false, wahl: [], grund: `Passt nicht zusammen: ${ZEITWORT[a]} ${lang} Minuten, Gesamt aber nur ${g.min} Minuten.` } : { konflikt: '', grund: '' });
   }
-  const offen = () => { if (!S.p) return 0; if (!S.p.gesp) zeitenAbgleich(S.p); return [...S.p.zutaten, ...S.p.schritte, ...ZEITEN.map(a => S.p.zeiten[a])].filter(unklar).length; };
+  /* Import mit Varianten: p.varianten = [{ id, name, zutaten, schritte|null, zeiten|null }]. Zeilennummern laufen über alle Zutaten durch, deshalb passen die Nährwerte der KI ohne Umrechnen. */
+  const vl = p => p.varianten || [];
+  const alleZeilen = (p, art) => [...p[art], ...vl(p).flatMap(v => v[art] || [])];
+  /** Diese Variante als vollständiges Rezept. Die Zeilen sind dieselben Objekte, Änderungen wirken überall. */
+  const teil = (p, v) => ({ ...p, varianten: undefined, zutaten: [...p.zutaten, ...v.zutaten], schritte: v.schritte || p.schritte, zeiten: v.zeiten || p.zeiten, hand: { g100: {}, portion: {} } });
+  const wo = (d, p = S.p) => d.v ? vl(p).find(v => v.id === d.v) : p;
+  const offen = () => { if (!S.p) return 0; if (!S.p.gesp) zeitenAbgleich(S.p); return [...alleZeilen(S.p, 'zutaten'), ...alleZeilen(S.p, 'schritte'), ...[S.p, ...vl(S.p)].flatMap(x => x.zeiten ? ZEITEN.map(a => x.zeiten[a]) : [])].filter(unklar).length; };
 
   /* ---------- Nährwerte: gleiche Rechnung wie im Worker (src/naehrwerte.js), damit Korrekturen sofort stimmen ---------- */
   const GEWICHT = { g: 1, kg: 1000 }, RAUM = { ml: 1, l: 1000, cl: 10, dl: 100, TL: 5, EL: 15 };
@@ -369,6 +386,7 @@ const KI = (() => {
   }
   /* Vorschläge, die die App selbst ausrechnet, ohne KI */
   function eigene(p) {
+    if (vl(p).length) return []; // gerechnet wird dort je Variante
     const l = [], e = p.gesp ? mitBisher(p, rechne({ ...p, gesp: false })) : null, roh = e ? e.roh : rechne({ ...p, st: { konf: 'ja' }, hand: { g100: {}, portion: {} } }).je, da = Object.keys(roh.g100).length > 0;
     if (da) for (const [b, z] of [['portion', 'port'], ['g100', 'g100']]) { // Originalwert weit weg von den Zutaten?
       const ist = p.gesp ? (p.altNw?.src?.[z]?.kcal === 'o' ? p.altNw[z].kcal : null) : p.nw?.original.filter(o => o.bezug === b && o.wert > 0 && ['kcal', 'kj'].includes(o.naehrwert)).map(o => o.naehrwert === 'kj' ? Math.round(o.wert / 4.184) : o.wert)[0], soll = roh[b].kcal?.wert;
@@ -392,7 +410,7 @@ const KI = (() => {
       v.vorher = { menge: p.menge, einheit: p.einheit }; p.menge = m[1]; p.einheit = eh; v.text = m[1] + ' ' + eh;
     } else {
       if (!t) { toast('Das Feld ist leer'); return false; }
-      const l = v.stelle === 'schritt' ? p.schritte : p.zutaten, neu = v.stelle === 'schritt' ? undefined : { t: v.orig || t, gramm: v.gramm, je100: v.je100 };
+      const art = v.stelle === 'schritt' ? 'schritte' : 'zutaten', l = [p, ...vl(p)].map(x => x[art]).find(l => l && v.zeile && l.some(y => y.nr === v.zeile)) || p[art], neu = v.stelle === 'schritt' ? undefined : { t: v.orig || t, gramm: v.gramm, je100: v.je100 };
       let x = v.stelle === 'zutat_neu' ? null : l.find(y => y.nr === v.zeile);
       if (x) { v.vorher = { t: x.t, grund: x.grund, ok: x.ok, neu: x.neu, g: x.g, egal: x.egal }; Object.assign(x, { t, ok: true, grund: '', neu, vid: v.id }); delete x.g; delete x.egal; }
       else { const i = l.findIndex(y => y.nr === v.zeile && v.zeile); v.vorher = null; x = { t, alt: t, nr: 0, grund: '', wahl: [], stelle: null, neu, vid: v.id }; if (i >= 0) { let j = i + 1; while (l[j]?.vid && !l[j].nr) j++; l.splice(j, 0, x); } else l.push(x); }
@@ -405,19 +423,19 @@ const KI = (() => {
     if (v.st === 'ja') {
       if (v.stelle === 'zeit') p.zeiten[v.zeitart] = v.vorher;
       else if (v.stelle === 'menge') Object.assign(p, v.vorher);
-      else { const l = v.stelle === 'schritt' ? p.schritte : p.zutaten, i = l.findIndex(y => y.vid === v.id); if (i >= 0) { if (v.vorher) { delete l[i].vid; Object.assign(l[i], v.vorher); } else l.splice(i, 1); } }
+      else { const art = v.stelle === 'schritt' ? 'schritte' : 'zutaten', l = [p, ...vl(p)].map(x => x[art]).find(l => l && l.some(y => y.vid === v.id)) || [], i = l.findIndex(y => y.vid === v.id); if (i >= 0) { if (v.vorher) { delete l[i].vid; Object.assign(l[i], v.vorher); } else l.splice(i, 1); } }
     }
     v.st = ''; delete v.vorher;
   }
   /** Was übernommen wurde, mit Herkunft: steht später klein beim Rezept */
-  const protokoll = p => alleVor(p).filter(v => v.st === 'ja' && (v.stelle === 'nw' || (v.stelle === 'zeit' ? p.zeiten[v.zeitart].min === v.minuten : v.stelle === 'menge' ? p.menge + ' ' + p.einheit === v.text : (v.stelle === 'schritt' ? p.schritte : p.zutaten).some(x => x.vid === v.id && x.t.trim())))).map(v => ({ t: v.stelle === 'schritt' ? 'Schritt ' + v.zeile + ' geändert' : v.stelle === 'zeit' ? `${ZEITWORT[v.zeitart]}: ${v.minuten} Minuten` : v.stelle === 'nw' ? v.text : v.stelle === 'menge' ? 'Menge: ' + v.text : (p.zutaten.find(x => x.vid === v.id)?.t || v.text).trim(), h: v.herkunft, ...(vonDir(p, v) ? { g: 1 } : {}), ...(v.bisher ? { vor: v.bisher } : {}) }));
+  const protokoll = p => alleVor(p).filter(v => v.st === 'ja' && (v.stelle === 'nw' || (v.stelle === 'zeit' ? p.zeiten[v.zeitart].min === v.minuten : v.stelle === 'menge' ? p.menge + ' ' + p.einheit === v.text : alleZeilen(p, v.stelle === 'schritt' ? 'schritte' : 'zutaten').some(x => x.vid === v.id && x.t.trim())))).map(v => ({ t: v.stelle === 'schritt' ? 'Schritt ' + v.zeile + ' geändert' : v.stelle === 'zeit' ? `${ZEITWORT[v.zeitart]}: ${v.minuten} Minuten` : v.stelle === 'nw' ? v.text : v.stelle === 'menge' ? 'Menge: ' + v.text : (alleZeilen(p, 'zutaten').find(x => x.vid === v.id)?.t || v.text).trim(), h: v.herkunft, ...(vonDir(p, v) ? { g: 1 } : {}), ...(v.bisher ? { vor: v.bisher } : {}) }));
   /** Umgesetzte Wünsche: nur der Wunsch selbst, keine Rezeptangaben, die später veralten */
   const wunschListe = p => (p.wuensche || []).filter(w => w.status !== 'nicht').map(w => ({ t: 'Wunsch: ' + w.wunsch + (w.status === 'teilweise' ? ' (nur teilweise umgesetzt)' : ''), h: 'wunsch' }));
-  const vonDir = (p, v) => v.g || (v.stelle !== 'nw' && v.stelle !== 'zeit' && (v.orig || v.text).trim() !== (v.stelle.startsWith('zutat') ? p.zutaten.find(x => x.vid === v.id)?.t || '' : v.text).trim());
+  const vonDir = (p, v) => v.g || (v.stelle !== 'nw' && v.stelle !== 'zeit' && (v.orig || v.text).trim() !== (v.stelle.startsWith('zutat') ? alleZeilen(p, 'zutaten').find(x => x.vid === v.id)?.t || '' : v.text).trim());
   const komma = x => String(x).replace('.', ',');
   const portWort = e => 'je ' + (MENGE1[e] || e || 'Portion').replace(/^Person$/, 'Portion');
   const zelle = (e, b, k) => e.je[b][k];
-  const lueckenHtml = e => e.luecken.length ? `<div class="kiluecken"><p>Keine berechneten Werte, solange bei ${e.luecken.length === 1 ? 'dieser Zutat' : 'diesen Zutaten'} das Gewicht fehlt:</p>${e.luecken.map(l => `<div class="kiluecke"><span>${esc(l.name)}</span>${l.frage ? `<input inputmode="decimal" data-kig="${l.i}" placeholder="Gramm" aria-label="Gewicht von ${esc(l.name)} in Gramm">` : ''}<button class="textbtn small" data-ki="egal" data-i="${l.i}">Nicht mitrechnen</button></div>`).join('')}</div>` : '';
+  const lueckenHtml = (e, v = '') => e.luecken.length ? `<div class="kiluecken"><p>Keine berechneten Werte, solange bei ${e.luecken.length === 1 ? 'dieser Zutat' : 'diesen Zutaten'} das Gewicht fehlt:</p>${e.luecken.map(l => `<div class="kiluecke"><span>${esc(l.name)}</span>${l.frage ? `<input inputmode="decimal" data-kig="${l.i}" data-v="${v}" placeholder="Gramm" aria-label="Gewicht von ${esc(l.name)} in Gramm">` : ''}<button class="textbtn small" data-ki="egal" data-i="${l.i}" data-v="${v}">Nicht mitrechnen</button></div>`).join('')}</div>` : '';
   const hinweisNw = (p, e) => {
     const n = p.nw, x = [];
     if (n?.originalWeg) x.push('Die Nährwerte der Vorlage gelten nach deinen Wünschen nicht mehr. Hier zählt nur, was jetzt in den Zutaten steht.');
@@ -432,6 +450,11 @@ const KI = (() => {
     return (zw.length ? `<span class="zuwenig">${esc(zuWenigText(zw))}</span>` : '') + x.map(esc).join('<br>');
   };
   const zelleFest = (p, e, b, k) => { const c = zelle(e, b, k), a = p.altNw?.[b === 'g100' ? 'g100' : 'port']?.[k]; return `<td>${c ? mitCa(c) : '–'}<small>${[c && HERKUNFT[c.h], e.neu && a != null && c?.wert !== a ? 'bisher ' + komma(a) : ''].filter(Boolean).join(', ')}</small></td>`; };
+  /** Nährwerte einer Variante in der Prüfansicht: nur ansehen, ändern geht danach im Bearbeiten */
+  function naehrVar(p, v) {
+    const q = teil(p, v), e = rechne(q), z = b => k => { const c = zelle(e, b, k); return `<td>${c ? mitCa(c) : '–'}<small>${c ? HERKUNFT[c.h] : ''}</small></td>`; }, g = z('g100'), po = z('portion');
+    return `<div class="card naehr kinaehr fest"><table><thead><tr><th></th><th>je 100 g</th><th>${esc(portWort(p.einheit))}</th></tr></thead><tbody>${WERTE.map(([k, l, u]) => `<tr><th>${l} <span class="hint">${u}</span></th>${g(k)}${po(k)}</tr>`).join('')}</tbody></table>${lueckenHtml(e, v.id)}<div class="hint">${hinweisNw(q, e)}</div></div>`;
+  }
   function naehrPruef(p) {
     if (p.gesp) { const e = rechne(p); if (!Object.values(e.je).some(b => Object.keys(b).length) && !e.luecken.length) return '<div class="card"><div class="empty">Keine Nährwerte</div></div>';
       return `<div class="card naehr kinaehr fest"><table><thead><tr><th></th><th>je 100 g</th><th>${esc(portWort(p.einheit))}</th></tr></thead><tbody>${WERTE.map(([k, l, u]) => `<tr><th>${l} <span class="hint">${u}</span></th>${zelleFest(p, e, 'g100', k)}${zelleFest(p, e, 'portion', k)}</tr>`).join('')}</tbody></table><div id="p-luecken">${nwAktiv(p) || !p.altNw ? lueckenHtml(e) : ''}</div><div class="hint" id="p-nwhint">${hinweisNw(p, e)}</div></div>`; }
@@ -440,7 +463,8 @@ const KI = (() => {
       <div id="p-luecken">${lueckenHtml(e)}</div><div class="hint" id="p-nwhint">${hinweisNw(p, e)}</div></div>`;
   }
   function naehrNeu() { // nur Zahlen austauschen, damit Tippen und Antippen nicht gestört werden
-    const p = S.p; if (!$('#p-luecken')) return;
+    const p = S.p; if (vl(p).length) { document.querySelectorAll('[data-vnw]').forEach(b => { if (!b.contains(document.activeElement)) b.innerHTML = naehrVar(p, wo({ v: b.dataset.vnw })); }); return; }
+    if (!$('#p-luecken')) return;
     if (p.gesp) { const s = $('.kinaehr'); if (s) s.outerHTML = naehrPruef(p); const v = $('#p-vor'); if (v) { v.innerHTML = vorHtml(p); autosize(v); } return; }
     const e = rechne(p); if (eigene(p).map(v => v.id + v.grund).join() !== S.eig) { const v = $('#p-vor'); if (v && !v.contains(document.activeElement)) { v.innerHTML = vorHtml(p); autosize(v); } }
     document.querySelectorAll('[data-kin]').forEach(i => { const [b, k] = i.dataset.kin.split('.'), c = zelle(e, b, k); if (i !== document.activeElement) i.value = c ? komma(c.wert) : ''; i.nextElementSibling.textContent = c ? HERKUNFT[c.h] : ''; });
@@ -520,14 +544,18 @@ const KI = (() => {
 
   /* ---------- Übernehmen und Verwerfen ---------- */
   function rezeptAus(p) {
-    const text = l => l.map(x => x.t.trim()).filter(Boolean), menge = /^\d{1,2}$/.test(p.menge) && +p.menge > 0 ? +p.menge : null, times = { ohneSumme: true }, orig = {};
-    for (const a of ZEITEN) { const z = p.zeiten[a]; if (z.min > 0) times[a] = z.min; if (z.orig && z.vorlage) orig[a] = z.vorlage; }
-    if (Object.keys(orig).length) times.orig = orig;
+    const text = l => l.map(x => x.t.trim()).filter(Boolean), menge = /^\d{1,2}$/.test(p.menge) && +p.menge > 0 ? +p.menge : null;
+    const zeitenAus = l => { const times = { ohneSumme: true }, orig = {}; for (const a of ZEITEN) { const z = l[a]; if (z.min > 0) times[a] = z.min; if (z.orig && z.vorlage) orig[a] = z.vorlage; } if (Object.keys(orig).length) times.orig = orig; return Object.keys(times).length > 1 ? times : null; }, times = zeitenAus(p.zeiten);
     const fremd = !jeStueck(p.einheit) && p.nw ? p.nw.original.filter(o => o.bezug === 'portion').map(o => o.text) : [];
-    const nutrition = naehrSpeichern(p), ingredients = text(p.zutaten);
+    const nutrition = vl(p).length ? null : naehrSpeichern(p), ingredients = text(p.zutaten);
     const r = { name: p.name.trim(), cat: p.kat, kind: '', serves: menge, ingredients, steps: text(p.schritte), source: p.quelle.trim(), notes: [p.notizen.trim(), ...(fremd.length ? ['Nährwerte je Portion laut Vorlage: ' + fremd.join(', ')] : [])].filter(Boolean).join('\n') };
     if (menge) r.yieldUnit = p.einheit;
-    if (Object.keys(times).length > 1) r.times = times;
+    if (times) r.times = times;
+    if (vl(p).length) r.varianten = p.varianten.map(v => {
+      const q = teil(p, v), n = naehrSpeichern(q), x = { id: v.id, name: v.name.trim(), ingredients: text(v.zutaten) };
+      if (v.schritte) x.steps = text(v.schritte); if (v.zeiten) x.times = zeitenAus(v.zeiten);
+      if (n) { x.nutrition = n; x.nutritionBasis = { ingredients: VAR.zutaten(r, x), serves: menge }; const b = basisAus(q, n); if (b) x.nwBasis = b; } return x;
+    });
     if (nutrition) { r.nutrition = nutrition; if (nutrition.port) r.nutritionBasis = { ingredients, serves: menge }; const b = basisAus(p, nutrition); if (b) r.nwBasis = b; }
     const pl = [...wunschListe(p), ...(p.vor ? protokoll(p) : [])]; if (pl.length) r.ki = { am: heute(), liste: pl };
     return r;
@@ -550,6 +578,12 @@ const KI = (() => {
   }
   async function uebernehmen() {
     const p = S.p; if (!p || S.speichert) return;
+    if (p.gesp && p.vid) {
+      const r = rezVon(p.id + '~' + p.vid), ziel = r ? '#/rezept/' + encodeURIComponent(p.id) : '#/', e = rechne(p), n = r && e.neu ? naehrSpeichern(p) : null;
+      if (r && stand(r) !== p.gesp) { toast('Das Rezept wurde inzwischen geändert. Bitte neu berechnen, es wurde nichts gespeichert.'); return; }
+      if (n) VAR.setze(p.id, p.vid, { nutrition: n, nutritionBasis: { ingredients: r.ingredients, serves: r.serves || null }, nwBasis: basisAus(p, n) || undefined }, true);
+      await entwurfWeg(); leeren(); location.replace(ziel); toast(n ? 'Nährwerte gespeichert' : 'Nichts geändert'); return;
+    }
     if (p.gesp) {
       const r = view.recipes[p.id], patch = r && aenderung(p, r), ziel = r ? '#/rezept/' + encodeURIComponent(p.id) : '#/';
       if (patch && stand(r) !== p.gesp) { toast('Das Rezept wurde inzwischen geändert. Bitte neu prüfen, es wurde nichts gespeichert.'); return; }
@@ -558,7 +592,7 @@ const KI = (() => {
     }
     if (offen()) { naechste(); return; }
     if (!p.name.trim()) { toast('Bitte einen Namen eintragen'); $('#p-name').focus(); return; }
-    if (![...p.zutaten, ...p.schritte].some(x => x.t.trim())) { toast('Es gibt keine Zutaten und keine Schritte'); return; }
+    if (![...alleZeilen(p, 'zutaten'), ...alleZeilen(p, 'schritte')].some(x => x.t.trim())) { toast('Es gibt keine Zutaten und keine Schritte'); return; }
     if (navigator.onLine === false) { toast('Kein Internet. Der Entwurf bleibt gespeichert, bitte später übernehmen.'); return; }
     S.speichert = true; render();
     try {
@@ -597,7 +631,7 @@ const KI = (() => {
   }
 
   /* ---------- Prüfansicht bedienen ---------- */
-  const zeile = d => d.art === 'zeiten' ? S.p.zeiten[d.i] : S.p[d.art][+d.i];
+  const zeile = d => d.art === 'zeiten' ? wo(d).zeiten[d.i] : wo(d)[d.art][+d.i];
   function zuStelle(x) {
     if (!x.stelle || !S.fotos[x.stelle.seite - 1]) return false;
     S.orig = true; S.ort = x.stelle; render();
@@ -606,7 +640,7 @@ const KI = (() => {
   }
   function naechste() {
     if (!$('[data-zweifel]')) render();
-    const x = [...S.p.zutaten, ...S.p.schritte].find(unklar); if (x) zuStelle(x);
+    const x = [...alleZeilen(S.p, 'zutaten'), ...alleZeilen(S.p, 'schritte')].find(unklar); if (x) zuStelle(x);
     const e = $('[data-zweifel]'), kopf = $('.kipruef .top'); if (!e) return;
     window.scrollTo(0, window.scrollY + e.getBoundingClientRect().top - (kopf ? kopf.offsetHeight : 0) - 12);
   }
@@ -625,6 +659,11 @@ const KI = (() => {
     if ($('#lage')) { bilder = l; lage(); }
   }
 
+  /** Zutat zwischen gemeinsam und Variante verschieben, samt ihrem Gewicht und ihren Nährwerten */
+  function umziehen(p, v, was) {
+    const i = +was.slice(1); if (was[0] === 'g') { const [x] = v.zutaten.splice(i, 1); p.zutaten.push(x); for (const y of vl(p)) y.zutaten = y.zutaten.filter(z => z.t !== x.t); return; }
+    const [x] = p.zutaten.splice(i, 1); if (was[0] === 'n') v.zutaten.push(x); else for (const y of vl(p)) y.zutaten.push(clone(x));
+  }
   function nachVor() { document.activeElement?.blur(); S.weg = false; render(); merken(); }
 
   const A = {
@@ -659,10 +698,11 @@ const KI = (() => {
     stimmt: d => { const x = zeile(d); x.ok = true; if (d.art === 'zeiten') x.orig = true; geklaert(); },
     weglassen: d => { Object.assign(zeile(d), { ok: true, min: null, orig: false }); geklaert(); },
     zeig: d => { zuStelle(zeile(d)); },
-    zeileweg: d => { const x = S.p[d.art][+d.i]; if (x.vid && !x.nr) { const v = S.p.vor.find(y => y.id === x.vid); vorZurueck(v); v.st = 'nein'; nachVor(); return; } S.del = { art: d.art, i: +d.i, x: S.p[d.art].splice(+d.i, 1)[0] }; render(); merken(); },
-    zurueckholen: () => { S.p[S.del.art].splice(S.del.i, 0, S.del.x); S.del = null; render(); merken(); },
-    plus: d => { S.p[d.art].push({ t: '', alt: '', nr: 0, grund: '', wahl: [], stelle: null }); render(); [...document.querySelectorAll(`textarea[data-kiz="${d.art}"]`)].at(-1).focus(); },
-    egal: d => { S.p.zutaten[+d.i].egal = true; document.activeElement?.blur(); naehrNeu(); merken(); },
+    zeileweg: d => { const x = wo(d)[d.art][+d.i]; if (x.vid && !x.nr) { const v = S.p.vor.find(y => y.id === x.vid); vorZurueck(v); v.st = 'nein'; nachVor(); return; } S.del = { art: d.art, v: d.v || '', i: +d.i, x: wo(d)[d.art].splice(+d.i, 1)[0] }; render(); merken(); },
+    zurueckholen: () => { wo(S.del)[S.del.art].splice(S.del.i, 0, S.del.x); S.del = null; render(); merken(); },
+    plus: d => { wo(d)[d.art].push({ t: '', alt: '', nr: 0, grund: '', wahl: [], stelle: null }); render(); [...document.querySelectorAll(`textarea[data-kiz="${d.art}"][data-v="${d.v || ''}"]`)].at(-1).focus(); },
+    varweg: d => { if (S.varweg !== d.v) { S.varweg = d.v; render(); return; } S.varweg = null; S.del = null; S.p.varianten = vl(S.p).filter(v => v.id !== d.v); if (!S.p.varianten.length) delete S.p.varianten; render(); merken(); },
+    egal: d => { (d.v ? teil(S.p, wo(d)) : S.p).zutaten[+d.i].egal = true; document.activeElement?.blur(); naehrNeu(); merken(); },
     schalter: () => { lsSet('kiAn', !an()); if (!an() && newSrc === 'foto') newSrc = 'selbst'; S.stand = null; render(); $('[role=switch]')?.focus(); },
     codeNeu: () => { const z = 'abcdefghjkmnpqrstuvwxyz23456789', u = crypto.getRandomValues(new Uint8Array(64)); S.neuerCode = [...u].filter(x => x < 240).slice(0, 28).map(x => z[x % 30]).join('').replace(/(.{7})(?!$)/g, '$1-'); render(); },
     codeEingeben: () => { S.neuerCode = ' '; render(); $('#ki-code')?.focus(); },
@@ -684,16 +724,17 @@ const KI = (() => {
     const t = e.target, p = S.p; if (t.id === 'n-wunsch') { S.wunsch = t.value; return; } if (t.dataset.kis && S.pdf) { S.pdf[t.dataset.kis] = /^\d+$/.test(t.value.trim()) ? +t.value : 0; return; } if (!p || !inKi()) return;
     if (t.dataset.kif) { p[t.dataset.kif] = t.value; if (t.dataset.kif === 'menge') p.menge = t.value.trim(); }
     else if (t.dataset.kiz) {
-      const x = p[t.dataset.kiz][+t.dataset.i]; x.t = t.value;
+      const x = wo(t.dataset)[t.dataset.kiz][+t.dataset.i]; x.t = t.value;
       if (unklar(x) && x.wahl.length) { // eigener Wert getippt: Vorschläge weg, sonst überschreiben sie ihn
         x.wahl = []; const w = t.closest('.zweifel').querySelector('.wahl'); w.querySelectorAll('[data-ki=waehle]').forEach(b => b.remove());
-        w.insertAdjacentHTML('afterbegin', `<button class="ok" data-ki="stimmt" data-art="${t.dataset.kiz}" data-i="${t.dataset.i}">Stimmt so</button>`);
+        w.insertAdjacentHTML('afterbegin', `<button class="ok" data-ki="stimmt" data-art="${t.dataset.kiz}" data-v="${t.dataset.v || ''}" data-i="${t.dataset.i}">Stimmt so</button>`);
       }
     } else if (t.dataset.kit) {
-      const x = p.zeiten[t.dataset.kit], m = parseInt(t.value, 10); x.min = m > 0 ? Math.min(m, 20000) : null; x.orig = false; x.ok = true;
+      const x = wo(t.dataset).zeiten[t.dataset.kit], m = parseInt(t.value, 10); x.min = m > 0 ? Math.min(m, 20000) : null; x.orig = false; x.ok = true;
       const box = t.closest('.zweifel'); if (box) { box.classList.remove('zweifel'); box.removeAttribute('data-zweifel'); box.querySelectorAll('.wahl,p').forEach(y => y.remove()); }
       knopfText();
-    } else if (t.dataset.kiv) { const v = p.vor.find(x => x.id === t.dataset.kiv); if (v.stelle === 'zeit') { const m = parseInt(t.value, 10); v.minuten = m > 0 ? m : 0; v.g = 1; } else { v.orig = v.orig || v.text; v.text = t.value; } }
+    } else if (t.dataset.kivn) wo({ v: t.dataset.kivn }).name = t.value;
+    else if (t.dataset.kiv) { const v = p.vor.find(x => x.id === t.dataset.kiv); if (v.stelle === 'zeit') { const m = parseInt(t.value, 10); v.minuten = m > 0 ? m : 0; v.g = 1; } else { v.orig = v.orig || v.text; v.text = t.value; } }
     else return;
     if (S.weg) S.weg = false; merken();
   });
@@ -709,8 +750,9 @@ const KI = (() => {
     if (t.id === 'n-file') { if (an() && t.files?.[0] && !belegt()) pdfWaehlen(t.files[0]); return; }
     if (!p || !inKi()) return;
     const zahl = v => { const x = parseFloat(v.replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')); return x >= 0 && x < 100000 ? x : null; };
+    if (t.dataset.kiholen !== undefined) { if (t.value) { umziehen(p, wo({ v: t.dataset.kiholen }), t.value); S.del = null; render(); merken(); } return; }
     if (t.dataset.kin) { const [b, k] = t.dataset.kin.split('.'), v = zahl(t.value), h = p.hand[b]; delete h[k]; const war = rechne(p).je[b][k]?.wert ?? null; if (v !== war) h[k] = v; t.value = v === null ? '' : komma(v); naehrNeu(); }
-    else if (t.dataset.kig) { const v = zahl(t.value); p.zutaten[+t.dataset.kig].g = v > 0 ? v : null; setTimeout(naehrNeu, 0); }
+    else if (t.dataset.kig) { const v = zahl(t.value); (t.dataset.v ? teil(p, wo(t.dataset)) : p).zutaten[+t.dataset.kig].g = v > 0 ? v : null; setTimeout(naehrNeu, 0); }
     else if (t.dataset.kiz === 'zutaten' || ['menge', 'einheit'].includes(t.dataset.kif)) naehrNeu();
     else return;
     merken();
@@ -762,7 +804,7 @@ const KI = (() => {
     const  geld = c === 'offline' ? '' : S.fehler.kosten ? KOSTET : ['kein_rezept'].includes(c) ? '' : FREI;
     const pr = S.pruefId, dazu = !pr ? f[2] : c === 'offline' ? 'Dein Rezept bleibt, wie es ist.' : c === 'ki_ablehnung' ? 'Das passiert selten. Dein Rezept bleibt, wie es ist.' : c === 'rezept_zu_lang' ? 'Dieses Rezept ist für eine Prüfung zu lang.' : f[2];
     const kn = pr ? f[3].filter(([a, t]) => a !== 'selbst' && t !== 'Fotos ändern') : f[3], knoepfe = kn.length ? kn : [ZURUECK];
-    return `<div class="screen ki"><header class="top">${pr ? topBar('#/rezept/' + encodeURIComponent(pr), 'Rezept') : topBar('#/neu', 'Neues Rezept')}<h1>${f[0]}</h1></header><main class="content"><div class="card"><div class="para" style="color:var(--ink);font-size:17px">${f[1]} ${geld}</div><div class="para" style="padding-top:0">${dazu}</div></div>
+    return `<div class="screen ki"><header class="top">${pr ? topBar(rezAdr(pr), 'Rezept') : topBar('#/neu', 'Neues Rezept')}<h1>${f[0]}</h1></header><main class="content"><div class="card"><div class="para" style="color:var(--ink);font-size:17px">${f[1]} ${geld}</div><div class="para" style="padding-top:0">${dazu}</div></div>
       ${knoepfe.map(([a, t], i) => a.startsWith('http') ? `<a class="secondary kilink" href="${a}" target="_blank" rel="noopener">${t}</a>` : `<button class="${i ? 'secondary' : 'primary'}" ${['pdf', 'web', 'foto'].includes(a) ? `data-ki="anders" data-zu="${a}"` : `data-ki="${a}"`}>${t}</button>`).join('')}</main></div>`;
   }
   /* PDF mit mehreren Rezepten: eines nach dem anderen, jedes wird einzeln gelesen und geprüft */
@@ -774,7 +816,7 @@ const KI = (() => {
       <button class="primary bigbtn" data-ki="starten">Mit KI auslesen</button><p class="hint mitte" style="margin:4px 0 0">Die Seiten von „${esc(w.name)}“ gehen dafür an Anthropic. Gespeichert wird erst nach deiner Prüfung.</p>
       <button class="secondary" data-ki="auswahlEnde">${da ? 'Fertig' : 'Abbrechen'}</button></main></div>`;
   }
-  const wunschFeld = k => `<div class="field ${k}"><label for="n-wunsch">Zusätzliche Wünsche (optional)</label><textarea id="n-wunsch" rows="3" maxlength="${MAX_WUNSCH}" placeholder="z. B. rote statt gelbe Paprika, laktosefreier Feta, für zwei Personen">${esc(S.wunsch)}</textarea><span class="hint" style="padding:0">Mehrere Wünsche sind möglich. Sie gelten nur bei „Mit KI auslesen“.</span></div>`;
+  const wunschFeld = k => `<div class="field ${k}"><label for="n-wunsch">Zusätzliche Wünsche (optional)</label><textarea id="n-wunsch" rows="3" maxlength="${MAX_WUNSCH}" placeholder="z. B. rote statt gelbe Paprika, laktosefreier Feta, für zwei Personen">${esc(S.wunsch)}</textarea><span class="hint" style="padding:0">Mehrere Wünsche sind möglich, auch Varianten: „Variante A mit laktosefreiem Feta, Variante B mit Thunfisch“. Sie gelten nur bei „Mit KI auslesen“.</span></div>`;
   const WUNSCHWORT = { umgesetzt: 'Umgesetzt', teilweise: 'Nur teilweise', nicht: 'Nicht umgesetzt' };
   /* Was aus den Wünschen wurde. Nicht Umgesetztes steht oben. */
   const wunschHtml = p => !p.wuensche ? '' : gruppe('Deine Wünsche', `<div class="card wuensche">${['nicht', 'teilweise', 'umgesetzt'].flatMap(s => p.wuensche.filter(w => w.status === s)).map(w => `<div class="wunsch ${w.status}"><div class="vorkopf"><b>${esc(w.wunsch)}</b><span class="art">${WUNSCHWORT[w.status]}</span></div>${w.text ? `<p>${esc(w.text)}</p>` : ''}</div>`).join('')}${p.entfallen.length || p.mengeVorher ? `<div class="wunsch">${p.mengeVorher ? `<p>Menge in der Vorlage: ${esc(p.mengeVorher)}</p>` : ''}${p.entfallen.length ? `<p>Weggelassen: ${p.entfallen.map(esc).join('; ')}</p>` : ''}</div>` : ''}</div>`);
@@ -788,7 +830,7 @@ const KI = (() => {
     const l = alleVor(p), n = l.filter(v => !v.st).length; S.eig = eigene(p).map(v => v.id + v.grund).join();
     if (!l.length) return gruppe('Prüfung durch die KI', '<div class="card"><div class="para" style="color:var(--ink)">' + (!p.gesp && offen() ? 'Die KI hat keine Vorschläge. Bitte klär nur noch die gelb markierten Stellen.' : 'Der KI ist nichts aufgefallen. Zutaten, Mengen, Zeiten und Zubereitung passen zusammen.') + '</div></div>');
     const karte = v => {
-      const alt = v.st ? v.bisher : v.bisher = v.stelle === 'zutat' ? p.zutaten.find(x => x.nr === v.zeile)?.t : v.stelle === 'schritt' ? p.schritte.find(x => x.nr === v.zeile)?.t : v.stelle === 'menge' && p.menge ? p.menge + ' ' + p.einheit : v.stelle === 'zeit' && p.zeiten[v.zeitart].min ? p.zeiten[v.zeitart].min + ' Minuten' : '';
+      const alt = v.st ? v.bisher : v.bisher = v.stelle === 'zutat' ? alleZeilen(p, 'zutaten').find(x => x.nr === v.zeile)?.t : v.stelle === 'schritt' ? alleZeilen(p, 'schritte').find(x => x.nr === v.zeile)?.t : v.stelle === 'menge' && p.menge ? p.menge + ' ' + p.einheit : v.stelle === 'zeit' && p.zeiten[v.zeitart].min ? p.zeiten[v.zeitart].min + ' Minuten' : '';
       const nurInfo = v.stelle === 'hinweis', wert = v.stelle === 'zeit' ? v.minuten + ' Minuten' : v.text;
       if (v.st) return `<div class="card vorfertig ${v.st}"><span>${v.st === 'ja' ? '✓ Übernommen: ' + esc(wert) : (nurInfo ? 'Gelesen: ' : 'Weggelassen: ') + esc(v.titel)}</span><button class="textbtn" data-ki="vorweg" data-v="${v.id}">Rückgängig</button></div>`;
       return `<div class="card vor" data-vor="${v.id}"><div class="vorkopf"><b>${esc(v.titel)}</b>${nurInfo ? '' : `<span class="art ${v.herkunft}">${VART[v.herkunft]}</span>`}</div><p>${esc(v.grund)}</p>${alt ? `<p class="alt">Bisher: ${esc(alt)}</p>` : ''}
@@ -801,7 +843,7 @@ const KI = (() => {
   function vPruefGesp() {
     const p = S.p, n = protokoll(p).length, chip = x => x.vid ? `<span class="art neu">${x.nr ? 'geändert' : 'ergänzt'}</span>` : '', an = a => p.vor.some(v => v.st === 'ja' && v.stelle === a);
     const ang = [an('menge') ? 'Menge: ' + p.menge + ' ' + p.einheit : '', ...p.vor.filter(v => v.st === 'ja' && v.stelle === 'zeit').map(v => `${ZEITWORT[v.zeitart]}: ${p.zeiten[v.zeitart].min} Minuten`)].filter(Boolean);
-    return `<div class="screen ki kipruef"><header class="top"><div class="pruefkopf"><a class="iconbtn backbtn" href="#/" aria-label="Später weiter prüfen">${I.back}</a><h1>Rezept prüfen</h1><span class="sub">Noch nichts geändert</span></div></header>
+    return `<div class="screen ki kipruef"><header class="top"><div class="pruefkopf"><a class="iconbtn backbtn" href="#/" aria-label="Später weiter prüfen">${I.back}</a><h1>${p.vid ? 'Nährwerte prüfen' : 'Rezept prüfen'}</h1><span class="sub">Noch nichts geändert</span></div></header>
       <main class="content"><h2 class="rtitle" style="margin:4px 4px 0">${esc(p.name)}</h2><div id="p-vor">${vorHtml(p)}</div>
       ${ang.length ? gruppe('Angaben', `<div class="card">${ang.map(t => `<div class="festzeile"><span>${esc(t)}</span><span class="art neu">ergänzt</span></div>`).join('')}</div>`) : ''}
       ${gruppe('Zutaten', `<div class="card">${p.zutaten.filter(x => x.t.trim()).map(x => `<div class="festzeile${ingSplit(x.t).head ? ' zwischen' : ''}"><span>${esc(x.t)}</span>${chip(x)}</div>`).join('')}</div>`)}
@@ -812,29 +854,40 @@ const KI = (() => {
   /* Am gespeicherten Rezept: Knopf zum Prüfen und was früher ergänzt wurde */
   const FELDWORT = { serves: 'Menge', yieldUnit: 'Menge', ingredients: 'Zutaten', steps: 'Zubereitung', times: 'Zeiten', nutrition: 'Nährwerte' };
   const amRezept = r => {
-    const k = r.ki, l = k?.liste || [], edit = S.hinweis === r.id && l.length > 0, aus = k?.aus && !l.length;
+    const k = r.vid && r.ki ? { ...r.ki, vorher: undefined } : r.ki, l = k?.liste || [], edit = S.hinweis === r.id && l.length > 0, aus = k?.aus && !l.length;
     const zeile = (x, i) => edit
       ? `<div class="hinwzeile"><textarea rows="3" data-kihinweis="${i}" data-id="${esc(r.id)}" aria-label="Hinweis ${i + 1}">${esc(x.t)}</textarea><button class="textbtn" data-ki="hinweisWeg" data-id="${esc(r.id)}" data-i="${i}" style="color:var(--danger)">${S.hinweisWeg ? 'Wirklich löschen' : 'Löschen'}</button>${S.hinweisWeg ? '<span class="hint" style="color:var(--danger)">Damit verschwindet auch „Stand vor der Prüfung zurückholen“.</span>' : ''}</div>`
       : `<div><span>${esc(x.t)}</span><small>${VART[x.h] || ''}${x.g ? ', von dir geändert' : ''}${x.vor ? ', vorher: ' + esc(x.vor) : ''}</small></div>`;
     const zurueck = k?.vorher && !edit ? `${S.wieder === r.id ? `<span class="hint" style="color:var(--danger)">Zurückgesetzt: ${[...new Set(Object.keys(k.vorher).map(f => FELDWORT[f]).filter(Boolean))].join(', ')}. Was du seitdem daran geändert hast, geht verloren. Zum Bestätigen noch einmal tippen.</span>` : ''}<button class="textbtn" data-ki="wieder" data-id="${esc(r.id)}">${S.wieder === r.id ? 'Ja, zurückholen' : 'Stand vor der Prüfung zurückholen'}</button>` : '';
     const liste = (l.length || k?.vorher) && !aus ? gruppe('Mit KI ergänzt', `<div class="card kierg">${l.length && k.am && !edit ? `<small>Stand ${fmtDate(k.am)}. Es gilt immer das Rezept oben.</small>` : ''}${l.map(zeile).join('')}${l.length ? `<button class="textbtn" data-ki="hinweise" data-id="${esc(r.id)}">${edit ? 'Fertig' : 'Hinweise ändern oder löschen'}</button>` : ''}${zurueck}</div>`) : '';
+    if (r.vid) { // bei Varianten nur die Nährwerte, und nur solange sie fehlen oder nicht mehr passen
+      const roh = view.recipes[r.id], v = VAR.aktiv(roh), kurz = VAR.kurz(v); if (!an() || !(r.ingredients || []).some(t => t.trim()) || VAR.gilt(roh, v) && !VAR.fehlend(v.nutrition).length) return liste;
+      return liste + gruppe('Nährwerte ' + kurz + ' berechnen', `<div class="card kiprf"><button class="secondary" data-ki="pruefen" data-id="${esc(ganzId(r))}">Mit KI berechnen</button><p class="hint">Zutaten und Schritte von ${kurz} gehen dafür an Anthropic, ohne Fotos und ohne deine Notizen. Gespeichert wird erst nach deiner Prüfung.</p></div>`);
+    }
     return liste + (pruefbar(r) ? gruppe('Rezept prüfen', `<div class="card kiprf"><button class="secondary" data-ki="pruefen" data-id="${esc(r.id)}">Mit KI prüfen und ergänzen</button><p class="hint">Das Rezept geht dafür an Anthropic, ohne Fotos und ohne deine Notizen. Geändert wird nur, was du danach übernimmst.</p></div>`) : '');
   };
   function vPruef() {
     if (S.p.gesp) return vPruefGesp();
-    const p = S.p, n = offen(), d = (art, i) => `data-art="${art}" data-i="${i}"`;
-    const zl = (x, art, i) => {
+    const p = S.p, n = offen(), d = (art, i, v = '') => `data-art="${art}" data-v="${v}" data-i="${i}"`;
+    const zl = (x, art, i, v = '') => {
       const anp = x.angepasst ? `<div class="geprueft angepasst">${x.vorher ? 'Angepasst. Vorlage: ' + esc(x.vorher) : 'Neu durch deine Wünsche'}</div>` : '';
-      const feld = `<div class="zeile">${art === 'schritte' ? `<span class="stepn nr">${i + 1}</span>` : ''}<textarea rows="1" data-kiz="${art}" data-i="${i}" class="${art === 'zutaten' && /:\s*$/.test(x.t) ? 'zwischen' : ''}" aria-label="${art === 'schritte' ? 'Schritt' : 'Zutat'} ${i + 1}">${esc(x.t)}</textarea><button class="weg" data-ki="zeileweg" ${d(art, i)} aria-label="Zeile löschen">×</button></div>${anp}`;
-      if (x.vid) return `<div>${feld}<div class="geprueft">${x.nr ? 'geändert' : 'ergänzt'} · ${VART[p.vor.find(v => v.id === x.vid)?.herkunft] || ''}</div></div>`;
+      const feld = `<div class="zeile">${art === 'schritte' ? `<span class="stepn nr">${i + 1}</span>` : ''}<textarea rows="1" data-kiz="${art}" data-v="${v}" data-i="${i}" class="${art === 'zutaten' && /:\s*$/.test(x.t) ? 'zwischen' : ''}" aria-label="${art === 'schritte' ? 'Schritt' : 'Zutat'} ${i + 1}">${esc(x.t)}</textarea><button class="weg" data-ki="zeileweg" ${d(art, i, v)} aria-label="Zeile löschen">×</button></div>${anp}`;
+      if (x.vid) return `<div>${feld}<div class="geprueft">${x.nr ? 'geändert' : 'ergänzt'} · ${VART[p.vor.find(y => y.id === x.vid)?.herkunft] || ''}</div></div>`;
       if (!x.grund) return anp ? `<div>${feld}</div>` : feld;
       if (x.ok) return `<div>${feld}<div class="geprueft">✓ von dir geprüft</div></div>`;
-      return `<div class="zweifel" data-zweifel><p>${esc(x.grund)}</p>${feld}<div class="wahl">${x.wahl.length ? x.wahl.map((w, j) => `<button data-ki="waehle" ${d(art, i)} data-w="${j}">${esc(w)}</button>`).join('') : `<button class="ok" data-ki="stimmt" ${d(art, i)}>Stimmt so</button>`}${x.stelle && S.fotos[x.stelle.seite - 1] ? `<button class="zeig" data-ki="zeig" ${d(art, i)}>Im Original zeigen</button>` : ''}</div></div>`;
+      return `<div class="zweifel" data-zweifel><p>${esc(x.grund)}</p>${feld}<div class="wahl">${x.wahl.length ? x.wahl.map((w, j) => `<button data-ki="waehle" ${d(art, i, v)} data-w="${j}">${esc(w)}</button>`).join('') : `<button class="ok" data-ki="stimmt" ${d(art, i, v)}>Stimmt so</button>`}${x.stelle && S.fotos[x.stelle.seite - 1] ? `<button class="zeig" data-ki="zeig" ${d(art, i, v)}>Im Original zeigen</button>` : ''}</div></div>`;
     };
-    const zeit = (a, lab) => { const z = p.zeiten[a], u = unklar(z);
-      return `<div class="field${u ? ' zweifel' : ''}"${u ? ' data-zweifel' : ''}>${u ? `<p>${esc(z.grund)}</p>` : ''}<label for="p-z-${a}">${lab} (Minuten)</label><input id="p-z-${a}" class="leer" data-kit="${a}" inputmode="numeric" value="${z.min || ''}" placeholder="${z.orig && z.vorlage ? esc(z.vorlage) : 'nicht angegeben'}">${z.vorlage ? `<span class="hint" style="padding:0">${z.angepasst ? 'An deine Wünsche angepasst' : 'In der Vorlage'}: ${esc(z.vorlage)}</span>` : ''}
-        ${u ? `<div class="wahl">${z.wahl.map((w, j) => `<button data-ki="waehle" ${d('zeiten', a)} data-w="${j}">${esc(w.text)}</button>`).join('') || (z.min ? `<button class="ok" data-ki="stimmt" ${d('zeiten', a)}>Stimmt so</button>` : '')}<button class="zeig" data-ki="weglassen" ${d('zeiten', a)}>Weglassen</button></div>` : ''}</div>`; };
-    const unter = (art, w) => `<div><button class="textbtn" data-ki="plus" data-art="${art}">+ ${w}</button>${S.del?.art === art ? '<button class="textbtn" data-ki="zurueckholen">Gelöschte Zeile zurückholen</button>' : ''}</div>`;
+    const zeit = (a, lab, v = '') => { const z = wo({ v }, p).zeiten[a], u = unklar(z);
+      return `<div class="field${u ? ' zweifel' : ''}"${u ? ' data-zweifel' : ''}>${u ? `<p>${esc(z.grund)}</p>` : ''}<label for="p-z-${v}${a}">${lab} (Minuten)</label><input id="p-z-${v}${a}" class="leer" data-kit="${a}" data-v="${v}" inputmode="numeric" value="${z.min || ''}" placeholder="${z.orig && z.vorlage ? esc(z.vorlage) : 'nicht angegeben'}">${z.vorlage ? `<span class="hint" style="padding:0">${z.angepasst ? 'An deine Wünsche angepasst' : 'In der Vorlage'}: ${esc(z.vorlage)}</span>` : ''}
+        ${u ? `<div class="wahl">${z.wahl.map((w, j) => `<button data-ki="waehle" ${d('zeiten', a, v)} data-w="${j}">${esc(w.text)}</button>`).join('') || (z.min ? `<button class="ok" data-ki="stimmt" ${d('zeiten', a, v)}>Stimmt so</button>` : '')}<button class="zeig" data-ki="weglassen" ${d('zeiten', a, v)}>Weglassen</button></div>` : ''}</div>`; };
+    const unter = (art, w, v = '') => `<div><button class="textbtn" data-ki="plus" data-art="${art}" data-v="${v}">+ ${w}</button>${S.del?.art === art && (S.del.v || '') === v ? '<button class="textbtn" data-ki="zurueckholen">Gelöschte Zeile zurückholen</button>' : ''}</div>`;
+    const zeiten4 = v => zeit('arbeit', 'Arbeitszeit', v) + zeit('garen', 'Koch- oder Backzeit', v) + zeit('ruhe', 'Ruhezeit', v) + zeit('gesamt', 'Gesamt', v);
+    const varHtml = v => `<div class="kivar" data-kivar="${v.id}"><div class="grouphead"><span class="grouptitle">${VAR.kurz(v)}</span></div><div class="card"><div class="field"><label for="p-vn-${v.id}">Name der Variante</label><input id="p-vn-${v.id}" data-kivn="${v.id}" value="${esc(v.name)}"></div>${v.zutaten.map((x, i) => zl(x, 'zutaten', i, v.id)).join('')}</div>${unter('zutaten', 'Zutat', v.id)}
+      <div class="card">${VAR.holen(p.zutaten.map(x => x.t), v.zutaten.map(x => x.t), `data-kiholen="${v.id}"`)}</div>
+      ${v.schritte ? gruppe('Eigene Zubereitung', `<div class="card">${v.schritte.map((x, i) => zl(x, 'schritte', i, v.id)).join('')}</div>${unter('schritte', 'Schritt', v.id)}`) : '<p class="hint" style="margin:0">Zubereitung wie oben.</p>'}
+      ${v.zeiten ? gruppe('Eigene Zeiten', `<div class="card">${zeiten4(v.id)}</div>`) : ''}
+      ${gruppe('Nährwerte ' + VAR.kurz(v), `<div data-vnw="${v.id}">${naehrVar(p, v)}</div>`)}
+      <button class="textbtn danger" data-ki="varweg" data-v="${v.id}">${S.varweg === v.id ? VAR.kurz(v) + ' wirklich weglassen?' : VAR.kurz(v) + ' weglassen'}</button></div>`, mv = vl(p).length > 0;
     return `<div class="screen ki kipruef"><header class="top"><div class="pruefkopf"><a class="iconbtn backbtn" href="#/" aria-label="Später weiter prüfen">${I.back}</a><h1>Bitte prüfen</h1><span class="sub">Noch nicht gespeichert</span></div>
       ${S.orig && S.fotos.length ? `<div class="vorlage" id="vorlage" tabindex="0" aria-label="Originalvorlage">${S.fotos.map((f, i) => `<div class="seite"><img src="${f.url}" alt="Originalseite ${i + 1}">${S.ort && S.ort.seite === i + 1 ? `<span class="marke" style="top:${S.ort.oben}%"></span>` : ''}</div>`).join('')}</div>` : ''}
       ${p.art === 'link' ? `<div class="streifen"><a class="textbtn kilink" href="${esc(p.quelle && /^https?:/i.test(p.quelle) ? p.quelle : S.link || '#')}" target="_blank" rel="noopener">Originalseite öffnen</a></div>` : p.art === 'text' ? `<details class="streifen quelltext"><summary class="textbtn">Kopierten Text ansehen</summary><div>${esc(p.text || '')}</div></details>` : `<div class="streifen"><button class="textbtn" data-ki="orig">Original ${S.orig ? 'ausblenden' : 'einblenden'}</button><button class="textbtn" data-ki="gross">Groß ansehen</button></div>`}</header>
@@ -842,16 +895,17 @@ const KI = (() => {
       ${p.sprache ? `<p class="hint" id="p-sprache" style="margin:0">Übersetzt aus: ${esc(p.sprache)}. Bitte mit dem Original vergleichen. Umrechnungen in Klammern sind ungefähr.</p>` : ''}
       ${wunschHtml(p)}
       <div id="p-vor">${vorHtml(p)}</div>
-      ${gruppe('Zutaten', `<div class="card">${p.zutaten.map((x, i) => zl(x, 'zutaten', i)).join('')}</div>${unter('zutaten', 'Zutat')}`)}
-      ${gruppe('Zubereitung', `<div class="card">${p.schritte.map((x, i) => zl(x, 'schritte', i)).join('')}</div>${unter('schritte', 'Schritt')}`)}
+      ${gruppe(mv ? 'Gemeinsame Zutaten' : 'Zutaten', `<div class="card">${p.zutaten.map((x, i) => zl(x, 'zutaten', i)).join('')}</div>${unter('zutaten', 'Zutat')}`)}
+      ${gruppe(mv ? 'Gemeinsame Zubereitung' : 'Zubereitung', `<div class="card">${p.schritte.map((x, i) => zl(x, 'schritte', i)).join('')}</div>${unter('schritte', 'Schritt')}`)}
+      ${mv ? gruppe('Varianten', `<p class="hint" style="margin:0">Jede Variante gilt zusammen mit den gemeinsamen Zutaten für die ganze Menge.</p>${p.varianten.map(varHtml).join('')}`) : ''}
       ${gruppe('Angaben', `<div class="card"><div class="field"><label for="p-name">Name</label><input id="p-name" data-kif="name" value="${esc(p.name)}"></div>
         <div class="field"><label for="p-kat">Kategorie</label><select id="p-kat" data-kif="kat"><option value="">Ohne Kategorie</option>${view.cats.map(c => `<option value="${esc(c.id)}"${c.id === p.kat ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>
         <div class="field"><label for="p-menge">Menge (für wie viele?)</label><div class="mengerow"><input class="leer" id="p-menge" data-kif="menge" inputmode="numeric" maxlength="2" value="${esc(p.menge)}" placeholder="nicht angegeben"><select data-kif="einheit" aria-label="Einheit der Menge">${MENGE.map(u => `<option${u === p.einheit ? ' selected' : ''}>${u}</option>`).join('')}</select></div>${p.mengeVorlage ? `<span class="hint" style="padding:0">In der Vorlage: ${esc(p.mengeVorlage)}</span>` : ''}</div>
         <div class="field"><label for="p-quelle">Quelle (Link oder Buch)</label><input class="leer" id="p-quelle" data-kif="quelle" value="${esc(p.quelle)}" placeholder="nicht angegeben"></div>
         <div class="field"><label for="p-notizen">Notizen (Tipps und Hinweise)</label><textarea class="leer" id="p-notizen" data-kif="notizen" rows="2" placeholder="keine in der Vorlage">${esc(p.notizen)}</textarea></div></div>`)}
       ${S.bild ? gruppe(p.art === 'pdf' ? 'Bild aus dem PDF' : 'Bild der Webseite', `<div class="card webbild"><img src="${S.bild.url}" alt="Rezeptbild"${p.ohneBild ? ' class="aus"' : ''}><button class="secondary" data-ki="bildweg">${p.ohneBild ? 'Doch übernehmen' : 'Bild weglassen'}</button><p class="hint">${p.ohneBild ? 'Das Rezept wird ohne Bild gespeichert.' : p.art === 'pdf' ? 'Wird als Rezeptbild gespeichert. Das Original-PDF bleibt am Rezept.' : 'Nur für euren privaten Gebrauch. Die Herkunft steht danach in den Notizen.'}</p></div>`) : ''}
-      ${gruppe('Zeiten', `<div class="card">${zeit('arbeit', 'Arbeitszeit')}${zeit('garen', 'Koch- oder Backzeit')}${zeit('ruhe', 'Ruhezeit')}${zeit('gesamt', 'Gesamt')}</div><p class="hint" style="margin:0">Die App zählt hier nichts zusammen, weil Zeiten auch gleichzeitig laufen können.</p>`)}
-      ${gruppe('Nährwerte', naehrPruef(p))}</main>
+      ${gruppe('Zeiten', `<div class="card">${zeiten4('')}</div><p class="hint" style="margin:0">Die App zählt hier nichts zusammen, weil Zeiten auch gleichzeitig laufen können.</p>`)}
+      ${mv ? '' : gruppe('Nährwerte', naehrPruef(p))}</main>
       <div class="bottom">${S.weg ? '' : wunschOffen(p)}${S.weg ? `<span class="hint" style="color:var(--danger)">${p.art === 'foto' || !p.art ? 'Ergebnis und Fotos werden' : 'Das Ergebnis wird'} gelöscht. Zum Bestätigen noch einmal „Verwerfen“ tippen.</span>` : vorOffen(p) && !n ? '<span class="hint mitte">Offene Vorschläge werden nicht gespeichert.</span>' : ''}<div class="zufuss"><button class="secondary danger" data-ki="verwerfen"${S.speichert ? ' disabled' : ''}>Verwerfen</button><button class="primary" data-ki="uebernehmen"${S.speichert ? ' disabled' : ''}>${S.speichert ? 'Wird gespeichert …' : n ? `${n} Stelle${n > 1 ? 'n' : ''} klären` : 'Übernehmen'}</button></div></div></div>`;
   }
   const ansicht = () => S.lauf ? vLauf() : S.p ? vPruef() : S.fehler ? vFehler() : S.auswahl ? vAuswahl() : `<div class="screen ki"><header class="top">${topBar('#/', 'Rezepte')}<h1>Nichts zu prüfen</h1></header><main class="content"><a class="primary" href="#/neu">Neues Rezept</a></main></div>`;

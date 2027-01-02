@@ -763,3 +763,22 @@ textarea.tnotesview:focus { background: var(--bg); border-radius: 8px; box-shado
 .pdf-tools button[data-act=pdfMinus] { border-left:1px solid var(--line); }
 .pdf-sheet { overflow:auto; max-height:63vh; max-height:63dvh; background:white; min-height:100px; }
 .pdf-sheet canvas { display:block; max-width:none; height:auto; }
+
+/* Rezeptvarianten (ab V80) */
+.varwahl { display: flex; gap: 6px; overflow-x: auto; }
+.varwahl button { flex: 1 1 0; min-width: 104px; min-height: 56px; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 8px 12px; border: 1px solid var(--cardline); border-radius: 14px; background: var(--card); text-align: left; }
+.varwahl small { font-size: 12px; font-weight: 600; color: var(--muted); }
+.varwahl b { font-size: 15px; line-height: 1.2; overflow-wrap: anywhere; }
+.varwahl button.on { background: var(--accent-soft); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); color: var(--accent-dark); }
+.varwahl button.on small { color: var(--accent); }
+.varedit .btnrow { padding-top: 12px; align-items: center; }
+.varende { padding: 4px 0 0 !important; }
+.varwarn { border-color: #E0B04A; background: #FFF9E8; }
+.card > .para + .btnrow { padding-top: 0; }
+.cooktitle small { display: block; font-size: 15px; font-weight: 600; color: var(--accent); }
+.ekblatt { max-height: 88dvh; }
+.ekblatt .stepper { border: 0; padding: 2px 0; flex: none; }
+.ekblatt .stepper > span { overflow-wrap: anywhere; font-weight: 600; }
+.eklist { overflow-y: auto; min-height: 90px; border-top: 1px solid var(--line2); margin-top: 6px; }
+.eklist .zrow.isdone { opacity: 1; } .eklist .zrow.isdone .ztext, .eklist .zrow.isdone .zqty { text-decoration: none; color: inherit; }
+.eklist .zrow:not(.isdone) { opacity: .5; }
