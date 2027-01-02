@@ -52,7 +52,7 @@ Nur Backofen, Zeit und Thermomix werden eigens angezeigt. Die bisherige automati
 
 Mit Playwright und Chromium prüft `python tests/schritte.py` beide Ansichten. Eine lokale Rezeptdatei als optionales Argument ermöglicht zusätzlich die Prüfung aller gespeicherten Schritte ohne Dropbox-Zugriff.
 
-## V80 · Rezeptvarianten (2. Januar 2027, noch nicht freigegeben)
+## V80 · Rezeptvarianten (2. Januar 2027, auf Wunsch direkt live, Gerätetest folgt)
 
 - Ein Rezept kann Varianten haben (Var. A, Var. B …, frei benannt) mit eigenen Zutaten und Mengen, auf Wunsch eigener Zubereitung und eigenen Zeiten. Datenformat im README.
 - Alle acht Nährwerte je Variante. Geänderte Zutaten, Mengen und Portionen werden ohne KI nachgerechnet, wenn die Grundwerte bekannt sind. Sonst gelten die Werte als überholt und gehen nicht an GutEssen.
